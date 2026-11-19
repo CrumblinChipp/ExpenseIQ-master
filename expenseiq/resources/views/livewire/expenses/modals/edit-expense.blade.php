@@ -24,7 +24,7 @@
 
         <form wire:submit="updateExpense" class="space-y-6">
 
-            <div class="grid grid-cols-2 gap-6">
+            <div class="grid grid-cols-1 gap-6 md:grid-cols-3">
 
                 {{-- Title --}}
                 <div>
@@ -59,6 +59,35 @@
                         class="w-full rounded-2xl border border-gray-300 px-5 py-3 focus:border-[#F2C94C] focus:outline-none">
 
                     @error('expense_date')
+                        <p class="mt-2 text-sm text-red-500">
+                            {{ $message }}
+                        </p>
+                    @enderror
+
+                </div>
+
+                {{-- Wallet --}}
+                <div>
+
+                    <label class="mb-2 block font-semibold text-[#4D3900]">
+                        Pay from
+                    </label>
+
+                    <select
+                        wire:model="wallet_id"
+                        class="w-full rounded-2xl border border-gray-300 bg-white px-5 py-3 outline-none transition focus:border-[#F2C94C]">
+
+                        <option value="">No wallet</option>
+
+                        @foreach($wallets as $wallet)
+                            <option value="{{ $wallet->id }}">
+                                {{ $wallet->name }}
+                            </option>
+                        @endforeach
+
+                    </select>
+
+                    @error('wallet_id')
                         <p class="mt-2 text-sm text-red-500">
                             {{ $message }}
                         </p>

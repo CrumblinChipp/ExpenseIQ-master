@@ -6,11 +6,11 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\LandingController;
 use App\Http\Controllers\OnboardingController;
 use App\Http\Controllers\ExpenseController;
-use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ExportController;
 use App\Http\Controllers\SettingsController;
 
 // Livewire
+use App\Livewire\Dashboard\Index as DashboardIndex;
 use App\Livewire\Expenses\Index;
 use App\Livewire\Reports\Index as ReportIndex;
 
@@ -34,8 +34,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/welcome/finish', [OnboardingController::class, 'finish'])
         ->name('welcome.finish');
    
-    //  Dashboard
-    Route::get('/dashboard', [DashboardController::class, 'index'])
+    //  Dashboard (Livewire)
+    Route::get('/dashboard', DashboardIndex::class)
         ->name('dashboard');
 
     //  Expenses (Livewire)

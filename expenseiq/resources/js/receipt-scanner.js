@@ -1,4 +1,5 @@
-
+// resources/js/receipt-scanner.js
+//
 // Receipt scanning flow (everything up to the AI step happens in the browser):
 //   1. "Before you scan" tips
 //   2. The user picks a photo and drags a box around the items, the date and the total
@@ -221,7 +222,7 @@ document.addEventListener('alpine:init', () => {
 
                 // Keep only the lines Tesseract is reasonably sure about
                 const lines = this.goodLines(data);
-                const text = lines.length ? lines.map((line) => line.text.trim()).join('\n') : data.text;
+                const text = lines.length ? this.rebuildRows(lines).join('\n') : data.text;
 
                 // Draw boxes around those lines (runs alongside the AI step)
                 this.showLines(lines, canvas);
@@ -338,6 +339,40 @@ document.addEventListener('alpine:init', () => {
             console.info(`Receipt OCR: kept ${kept.length} of ${all.length} lines (confidence >= ${MIN_LINE_CONFIDENCE})`);
 
             return kept;
+        },
+
+        // Puts pieces that sit on the same row of the receipt back together, left to right
+        // ("CHKN BRST 1KG" ... "125.00"). Without this, a name and its price can end up on
+        // different lines and the AI has to guess which price belongs to which item.
+        rebuildRows(lines) {
+            const sorted = [...lines].sort((a, b) => a.bbox.y0 + a.bbox.y1 - (b.bbox.y0 + b.bbox.y1));
+            const rows = [];
+
+            for (const line of sorted) {
+                const row = rows[rows.length - 1];
+                const b = line.bbox;
+
+                if (row) {
+                    const overlap = Math.min(row.y1, b.y1) - Math.max(row.y0, b.y0);
+                    const smaller = Math.min(row.y1 - row.y0, b.y1 - b.y0);
+
+                    if (overlap > 0.5 * smaller) {
+                        row.parts.push(line);
+                        row.y0 = Math.min(row.y0, b.y0);
+                        row.y1 = Math.max(row.y1, b.y1);
+                        continue;
+                    }
+                }
+
+                rows.push({ y0: b.y0, y1: b.y1, parts: [line] });
+            }
+
+            return rows.map((row) =>
+                row.parts
+                    .sort((a, b) => a.bbox.x0 - b.bbox.x0)
+                    .map((part) => part.text.trim())
+                    .join('   ')
+            );
         },
 
         // Works with both Tesseract.js v5 (data.lines) and v6 (data.blocks -> paragraphs -> lines).

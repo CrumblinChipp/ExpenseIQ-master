@@ -1,3 +1,6 @@
+{{-- resources/views/livewire/expenses/partials/receipt-scan-overlay.blade.php --}}
+{{-- Full-screen receipt flow: tips -> crop -> scanning. Must be included INSIDE the x-data="receiptScanner()" element. --}}
+
 <style>
     @keyframes receipt-scan {
         from { top: 0; }
@@ -367,7 +370,16 @@
                             <li class="receipt-item-in flex items-center justify-between gap-3 rounded-xl border border-[#F6E7AF] bg-[#FFFDF5] px-4 py-2">
 
                                 <div class="min-w-0">
-                                    <p class="truncate font-semibold text-[#4D3900]" x-text="item.name"></p>
+                                    <p class="truncate font-semibold text-[#4D3900]">
+                                        <span x-text="item.name"></span>
+                                        <span
+                                            x-show="item.guess"
+                                            class="ml-1 rounded-full bg-[#FFF2C7] px-2 py-0.5 align-middle text-[10px] font-semibold text-[#7A5A00]">AI guess</span>
+                                    </p>
+                                    <p
+                                        x-show="item.raw && item.raw.toLowerCase() !== item.name.toLowerCase()"
+                                        class="truncate text-xs text-gray-400"
+                                        x-text="'Receipt: ' + item.raw"></p>
                                     <p class="text-xs text-[#8A6A00]" x-text="item.category || 'Choose a category'"></p>
                                 </div>
 

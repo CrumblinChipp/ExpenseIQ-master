@@ -9,6 +9,8 @@ import './password-strength';
 
 import './receipt-scanner';
 import './category-combobox';
+import './records-charts';
+import './quick-expense';
 
 window.Chart = Chart;
 

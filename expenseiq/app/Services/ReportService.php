@@ -3,11 +3,23 @@
 namespace App\Services;
 
 use App\Models\Category;
+use App\Models\Expense;
 use App\Models\ExpenseItem;
 use Carbon\Carbon;
 
 class ReportService
 {
+    /**
+     * Chart colours. A category gets its colour from its position in the user's category list,
+     * so "Grocery" keeps the same colour in every chart and every year.
+     */
+    private const PALETTE = [
+        '#F5C000', '#E8588C', '#7A5A00', '#F7B6D2', '#98004B', '#FF9B85',
+        '#8A9A2B', '#4D3900', '#2A9D8F', '#B497D6', '#F08A24', '#B3123A',
+    ];
+
+    private const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
     /** Items of one user, joined to their purchase, optionally limited to one category. */
     private function itemsQuery(int $userId, $category = 'all')
     {
@@ -20,138 +32,262 @@ class ReportService
             );
     }
 
-    public function getMonthlyReport(
-        int $userId,
-        string $month,
-        int $year,
-        $category = 'all'
-    ): array {
-        $selectedMonth = $month === 'all' ? now()->month : (int) $month;
+    // ------------------------------------------------------------------
+    //  RECORDS PAGE (calendar, trends, category breakdown)
+    // ------------------------------------------------------------------
 
-        // One query: every item of the year.
-        $rows = $this->itemsQuery($userId, $category)
+    /** Years the year picker offers: newest first, from the user's first expense to now. */
+    public function availableYears(int $userId): array
+    {
+        $first = Expense::where('user_id', $userId)->min('expense_date');
+        $last  = Expense::where('user_id', $userId)->max('expense_date');
+
+        $from = $first ? Carbon::parse($first)->year : now()->year;
+        $to   = max(now()->year, $last ? Carbon::parse($last)->year : now()->year);
+
+        return range($to, min($from, $to));
+    }
+
+    public function getRecordsOverview(int $userId, int $year): array
+    {
+        $today = now()->startOfDay();
+
+        return [
+            'calendar'  => $this->spendingCalendar($userId, $year, $today),
+            'trends'    => $this->trends($userId, $today),
+            'breakdown' => $this->categoryBreakdown($userId, $year),
+        ];
+    }
+
+    /**
+     * Total spent per day between two dates (inclusive), as ['2026-11-19' => 350.0, ...].
+     * Days without spending are simply missing.
+     */
+    private function dailyTotals(int $userId, Carbon $from, Carbon $to): array
+    {
+        $totals = [];
+
+        $this->itemsQuery($userId)
+            ->whereDate('expenses.expense_date', '>=', $from->toDateString())
+            ->whereDate('expenses.expense_date', '<=', $to->toDateString())
+            ->selectRaw('expenses.expense_date as day, SUM(expense_items.amount) as total')
+            ->groupBy('expenses.expense_date')
+            ->get()
+            ->each(function ($row) use (&$totals) {
+                $key          = Carbon::parse($row->day)->toDateString();
+                $totals[$key] = ($totals[$key] ?? 0) + (float) $row->total;
+            });
+
+        return array_map(fn ($v) => round($v, 2), $totals);
+    }
+
+    // ---------------------------------------------------------------- calendar
+
+    /**
+     * One year as GitHub-style weeks (Sunday first). Each day gets a level from 0 to 4:
+     * 0 = nothing spent, 1-4 = quartiles of the user's own spending days, so one huge
+     * purchase does not wash out every other day.
+     */
+    private function spendingCalendar(int $userId, int $year, Carbon $today): array
+    {
+        $start = Carbon::create($year, 1, 1)->startOfDay();
+        $end   = Carbon::create($year, 12, 31)->startOfDay();
+
+        $perDay = $this->dailyTotals($userId, $start, $end);
+
+        $positive = collect($perDay)->filter(fn ($v) => $v > 0)->sort()->values();
+        $count    = $positive->count();
+        $cuts     = $count
+            ? array_map(fn ($p) => $positive[(int) floor(($count - 1) * $p)], [0.25, 0.5, 0.75])
+            : [0, 0, 0];
+
+        $weeks = [];
+        $days  = array_fill(0, $start->dayOfWeek, null); // blank cells before Jan 1
+        $month = '';
+
+        for ($d = $start->copy(); $d->lte($end); $d->addDay()) {
+            $amount = $perDay[$d->toDateString()] ?? 0.0;
+
+            if ($d->day === 1) {
+                $month = $d->format('M'); // month label goes above the week that contains the 1st
+            }
+
+            $days[] = [
+                'label'  => $d->format('D, M j, Y'),
+                'amount' => $amount,
+                'level'  => $this->levelFor($amount, $cuts),
+                'future' => $d->gt($today),
+            ];
+
+            if (count($days) === 7) {
+                $weeks[] = ['month' => $month, 'days' => $days];
+                $days    = [];
+                $month   = '';
+            }
+        }
+
+        if ($days !== []) {
+            $weeks[] = ['month' => $month, 'days' => array_pad($days, 7, null)];
+        }
+
+        $busiest = null;
+
+        if ($perDay !== []) {
+            $date    = array_search(max($perDay), $perDay);
+            $busiest = [
+                'label'  => Carbon::parse($date)->format('M j'),
+                'amount' => $perDay[$date],
+            ];
+        }
+
+        return [
+            'weeks'       => $weeks,
+            'total'       => round(array_sum($perDay), 2),
+            'active_days' => $count,
+            'busiest'     => $busiest,
+        ];
+    }
+
+    private function levelFor(float $amount, array $cuts): int
+    {
+        if ($amount <= 0) {
+            return 0;
+        }
+
+        foreach ($cuts as $i => $cut) {
+            if ($amount <= $cut) {
+                return $i + 1;
+            }
+        }
+
+        return 4;
+    }
+
+    // ---------------------------------------------------------------- trends
+
+    /**
+     * Daily = the last 30 days. Weekly = the last 12 rolling weeks of 7 days,
+     * the newest week ending today.
+     */
+    private function trends(int $userId, Carbon $today): array
+    {
+        $from   = $today->copy()->subDays(83); // 12 weeks, which also covers the last 30 days
+        $perDay = $this->dailyTotals($userId, $from, $today);
+
+        // Daily
+        $labels = $titles = $data = [];
+
+        for ($i = 29; $i >= 0; $i--) {
+            $day      = $today->copy()->subDays($i);
+            $labels[] = $day->format('M j');
+            $titles[] = $day->format('D, M j, Y');
+            $data[]   = $perDay[$day->toDateString()] ?? 0.0;
+        }
+
+        $daily = $this->series($labels, $titles, $data);
+
+        // Weekly
+        $labels = $titles = $data = [];
+
+        for ($w = 0; $w < 12; $w++) {
+            $weekStart = $from->copy()->addDays($w * 7);
+            $sum       = 0.0;
+
+            for ($i = 0; $i < 7; $i++) {
+                $sum += $perDay[$weekStart->copy()->addDays($i)->toDateString()] ?? 0.0;
+            }
+
+            $labels[] = $weekStart->format('M j');
+            $titles[] = $weekStart->format('M j') . ' – ' . $weekStart->copy()->addDays(6)->format('M j, Y');
+            $data[]   = round($sum, 2);
+        }
+
+        $weekly = $this->series($labels, $titles, $data);
+
+        return ['daily' => $daily, 'weekly' => $weekly];
+    }
+
+    /** Chart data plus the quick numbers shown above it. Lowest ignores periods with no spending. */
+    private function series(array $labels, array $titles, array $data): array
+    {
+        $total = round(array_sum($data), 2);
+        $spent = array_filter($data, fn ($v) => $v > 0);
+
+        $highest = $spent ? max($spent) : 0.0;
+        $lowest  = $spent ? min($spent) : 0.0;
+
+        return [
+            'labels'  => $labels,
+            'titles'  => $titles,
+            'data'    => $data,
+            'total'   => $total,
+            'average' => count($data) ? round($total / count($data), 2) : 0.0,
+            'highest' => [
+                'amount' => $highest,
+                'label'  => $spent ? $titles[array_search($highest, $data)] : '—',
+            ],
+            'lowest' => [
+                'amount' => $lowest,
+                'label'  => $spent ? $titles[array_search($lowest, $data)] : '—',
+            ],
+        ];
+    }
+
+    // ---------------------------------------------------------------- categories x months
+
+    /**
+     * For the chosen year: every category that has spending, with its year total and its 12 monthly amounts.
+     * Sorted biggest first, which is also the order the stacks are drawn in.
+     */
+    private function categoryBreakdown(int $userId, int $year): array
+    {
+        $rows = $this->itemsQuery($userId)
             ->whereYear('expenses.expense_date', $year)
             ->get([
                 'expenses.expense_date as expense_date',
                 'expense_items.category_id as category_id',
                 'expense_items.amount as amount',
-            ])
-            ->map(fn ($row) => [
-                'date'        => Carbon::parse($row->expense_date),
-                'category_id' => $row->category_id,
-                'amount'      => (float) $row->amount,
             ]);
 
-        // Yearly monthly totals
-        $monthlyTotals = array_fill(1, 12, 0.0);
+        $byCategory = [];
 
         foreach ($rows as $row) {
-            $monthlyTotals[$row['date']->month] += $row['amount'];
+            $month = Carbon::parse($row->expense_date)->month;
+
+            $byCategory[$row->category_id] ??= array_fill(1, 12, 0.0);
+            $byCategory[$row->category_id][$month] += (float) $row->amount;
         }
 
-        $monthlyTotals = array_map(fn ($v) => round($v, 2), $monthlyTotals);
+        $all      = Category::visibleTo($userId)->orderBy('id')->get(['id', 'category_name']);
+        $names    = $all->pluck('category_name', 'id')->all();
+        $position = $all->pluck('id')->flip()->all();
 
-        // Rows of the selected month (current month when "all")
-        $monthRows     = $rows->filter(fn ($r) => $r['date']->month === $selectedMonth);
-        $totalExpenses = round($monthRows->sum('amount'), 2);
-
-        // Summary cards
-        $averageMonthly     = collect($monthlyTotals)->average();
-        $highestMonthAmount = max($monthlyTotals);
-        $highestMonthNumber = array_search($highestMonthAmount, $monthlyTotals);
-
-        $bestMonth = $highestMonthAmount > 0
-            ? Carbon::create($year, $highestMonthNumber, 1)->format('F')
-            : '-';
-
-        $yearTotal = array_sum($monthlyTotals);
-
-        // Chart data
-        $chartLabels = [];
-        $chartData   = [];
-
-        if ($month === 'all') {
-            foreach ($monthlyTotals as $monthNumber => $amount) {
-                $chartLabels[] = Carbon::create($year, $monthNumber, 1)->format('M');
-                $chartData[]   = $amount;
-            }
-        } else {
-            $daysInMonth = Carbon::create($year, $selectedMonth, 1)->daysInMonth;
-
-            $perDay = $monthRows
-                ->groupBy(fn ($r) => $r['date']->day)
-                ->map(fn ($group) => $group->sum('amount'));
-
-            for ($day = 1; $day <= $daysInMonth; $day++) {
-                $chartLabels[] = $day;
-                $chartData[]   = round($perDay[$day] ?? 0, 2);
-            }
-        }
-
-        // Top categories
-        $names = Category::pluck('category_name', 'id');
-
-        $categorySummary = $monthRows
-            ->groupBy('category_id')
-            ->mapWithKeys(fn ($group, $id) => [
-                ($names[$id] ?? 'Uncategorized') => round($group->sum('amount'), 2),
+        $categories = collect($byCategory)
+            ->map(fn ($months, $id) => [
+                'id'     => (int) $id,
+                'name'   => $names[$id] ?? 'Uncategorized',
+                'color'  => self::PALETTE[($position[$id] ?? 0) % count(self::PALETTE)],
+                'total'  => round(array_sum($months), 2),
+                'months' => array_map(fn ($v) => round($v, 2), array_values($months)),
             ])
-            ->sortDesc();
-
-        $highestCategory = $categorySummary->max();
-        $topCategories   = [];
-
-        foreach ($categorySummary as $name => $amount) {
-            $topCategories[] = [
-                'name'       => $name,
-                'amount'     => $amount,
-                'percentage' => $highestCategory > 0
-                    ? round(($amount / $highestCategory) * 100)
-                    : 0,
-            ];
-        }
-
-        // Month comparison
-        $monthComparison = [];
-
-        if ($month !== 'all') {
-            for ($i = $selectedMonth - 1; $i >= max(1, $selectedMonth - 3); $i--) {
-                $previous = $monthlyTotals[$i];
-                $current  = $monthlyTotals[$selectedMonth];
-
-                $monthComparison[] = [
-                    'month'  => Carbon::create($year, $i, 1)->format('F'),
-                    'amount' => $previous,
-                    'change' => $previous > 0
-                        ? round((($current - $previous) / $previous) * 100, 1)
-                        : 0,
-                ];
-            }
-        }
+            ->filter(fn ($c) => $c['total'] > 0)
+            ->sortByDesc('total')
+            ->values();
 
         return [
-            'totalExpenses'   => $totalExpenses,
-            'categorySummary' => $categorySummary,
-
-            // Summary cards
-            'averageMonthly'     => $averageMonthly,
-            'bestMonth'          => $bestMonth,
-            'highestMonthAmount' => $highestMonthAmount,
-            'yearTotal'          => $yearTotal,
-
-            // Chart
-            'chartLabels' => $chartLabels,
-            'chartData'   => $chartData,
-
-            // Lists
-            'topCategories'   => $topCategories,
-            'monthComparison' => $monthComparison,
+            'months'     => self::MONTHS,
+            'total'      => round($categories->sum('total'), 2),
+            'categories' => $categories->all(),
         ];
     }
 
+    // ------------------------------------------------------------------
+    //  EXPORT (CSV / PDF)
+    // ------------------------------------------------------------------
+
     /**
      * Used by the CSV / PDF export.
-     * 'expenses' is now a list of ITEMS (one row per item), each with its category and purchase loaded.
+     * 'expenses' is a list of ITEMS (one row per item), each with its category and purchase loaded.
      */
     public function getReportByDateRange(
         int $userId,

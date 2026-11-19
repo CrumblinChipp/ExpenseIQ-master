@@ -1,102 +1,231 @@
-@extends('layouts.app')
+@php
+    // Same palette the old doughnut chart used.
+    $palette = ['#F5C000', '#F7B6D2', '#FF9B85', '#F4719B', '#F2EA52'];
 
-@section('content')
+    $percent = fn ($value) => rtrim(rtrim(number_format($value, 1), '0'), '.') . '%';
+@endphp
 
 <div class="space-y-6">
 
-    <!-- Header -->
-    <div>
+    {{-- Header --}}
+    <div class="flex items-start justify-between gap-4">
 
-        <h1 class="text-[48px] font-extrabold text-[#4D3900] leading-none">
+        <div>
 
-            {{ strtoupper(now()->format('F Y')) }}
+            <h1 class="text-[48px] font-extrabold leading-none text-[#4D3900]">
+                {{ strtoupper($dashboard['monthLabel']) }}
+            </h1>
 
-        </h1>
+            <p class="mt-2 text-lg text-[#6C6C6C]">
+                {{ now()->format('l, F j') }}
+            </p>
 
-        <p class="text-[#6C6C6C] text-lg mt-2">
+        </div>
 
-            Monthly Overview
-
-        </p>
+        <livewire:dashboard.quick-expense />
 
     </div>
 
+    <div class="grid grid-cols-12 gap-6">
 
-    <!-- Monthly Summary -->
+        {{-- ================= LEFT: summary + today ================= --}}
+        <div class="col-span-12 space-y-6 xl:col-span-8">
 
-    <div class="bg-white border-2 border-yellow-400 rounded-[28px] p-6">
+            {{-- Summary cards --}}
+            <div class="grid grid-cols-1 gap-6 md:grid-cols-3">
 
-        <h2 class="text-3xl font-bold text-[#5D4300] mb-8">
-            Monthly Summary
-        </h2>
+                {{-- Transactions today --}}
+                <div class="rounded-[28px] border-2 border-[#F3C400] bg-white p-6">
 
-        <div class="grid grid-cols-12 gap-10 items-center">
+                    <p class="font-semibold text-[#7B6100]">
+                        Transactions today
+                    </p>
 
-            <!-- Statistics -->
-            <div class="col-span-8">
+                    <h2 class="mt-3 text-4xl font-black text-[#4D3900]">
+                        {{ $dashboard['todayCount'] }}
+                    </h2>
 
-                <div class="grid grid-cols-2 gap-y-10 gap-x-10">
+                    <p class="mt-2 text-sm text-gray-500">
+                        ₱{{ number_format($dashboard['todayTotal'], 2) }} spent today
+                    </p>
 
-                    <!-- Total Spent -->
-                    <div class="flex gap-4">
+                </div>
 
-                        <div class="w-6 h-6 bg-[#FFD54A] mt-2"></div>
+                {{-- Money on hand --}}
+                <div class="rounded-[28px] border-2 border-[#F3C400] bg-white p-6">
 
-                        <div>
+                    <p class="font-semibold text-[#7B6100]">
+                        Money on hand
+                    </p>
 
-                            <p class="uppercase text-[#7B6100] font-bold text-sm">
-                                Total Spent
-                            </p>
+                    <h2 class="mt-3 text-4xl font-black {{ $dashboard['moneyOnHand'] < 0 ? 'text-red-600' : 'text-[#4D3900]' }}">
+                        ₱{{ number_format($dashboard['moneyOnHand'], 2) }}
+                    </h2>
 
-                            <h2 class="text-3xl font-black">
-                                ₱{{ number_format($dashboard['totalExpenses'],2) }}
-                            </h2>
+                    <p class="mt-2 text-sm text-gray-500">
+                        @if($dashboard['walletCount'] > 0)
+                            Across {{ $dashboard['walletCount'] }} {{ \Illuminate\Support\Str::plural('wallet', $dashboard['walletCount']) }}
+                        @else
+                            Add a wallet to start tracking
+                        @endif
+                    </p>
 
-                        </div>
+                </div>
 
-                    </div>
+                {{-- Spent this month --}}
+                <div class="rounded-[28px] border-2 border-[#F3C400] bg-white p-6">
 
-                    <!-- Transactions -->
-                    <div class="flex gap-4">
+                    <p class="font-semibold text-[#7B6100]">
+                        Spent this month
+                    </p>
 
-                        <div class="w-6 h-6 bg-[#F5C000] mt-2"></div>
+                    <h2 class="mt-3 text-4xl font-black text-[#4D3900]">
+                        ₱{{ number_format($dashboard['monthSpent'], 2) }}
+                    </h2>
 
-                        <div>
+                    <p class="mt-2 text-sm text-gray-500">
 
-                            <p class="uppercase text-[#7B6100] font-bold text-sm">
-                                Transactions
-                            </p>
+                        @if($dashboard['monthChange'] === null)
 
-                            <h2 class="text-3xl font-black">
-                                {{ $dashboard['expenseCount'] }}
-                            </h2>
+                            No spending last month to compare
 
-                        </div>
+                        @elseif($dashboard['monthChange'] > 0)
 
-                    </div>
+                            <span class="rounded-full bg-red-100 px-2 py-0.5 font-bold text-red-600">
+                                <i class="fa-solid fa-arrow-up text-xs"></i>
+                                {{ $percent($dashboard['monthChange']) }}
+                            </span>
+                            vs last month
 
-                    <!-- Largest Spent -->
-                    <div class="flex gap-4">
+                        @elseif($dashboard['monthChange'] < 0)
 
-                        <div class="w-6 h-6 bg-[#98004B] mt-2"></div>
+                            <span class="rounded-full bg-green-100 px-2 py-0.5 font-bold text-green-600">
+                                <i class="fa-solid fa-arrow-down text-xs"></i>
+                                {{ $percent(abs($dashboard['monthChange'])) }}
+                            </span>
+                            vs last month
 
-                        <div>
+                        @else
 
-                            <p class="uppercase text-[#7B6100] font-bold text-sm">
-                                Largest Spent
-                            </p>
+                            Same as last month
 
-                            <h2 class="text-3xl font-black">
-                                ₱{{ number_format($dashboard['recentExpenses']->max('amount') ?? 0,2) }}
-                            </h2>
+                        @endif
 
-                            <p class="text-pink-600 text-sm">
-                                Monthly Record
-                            </p>
+                    </p>
 
-                        </div>
+                </div>
 
-                    </div>
+            </div>
+
+            {{-- Today's transactions --}}
+            <div class="rounded-[28px] border-2 border-[#F3C400] bg-white p-6">
+
+                <div class="mb-4 flex items-center justify-between">
+
+                    <h2 class="text-2xl font-bold text-[#4D3900]">
+                        Today's Transactions
+                    </h2>
+
+                    <a
+                        href="{{ route('expenses.index') }}"
+                        class="text-sm font-semibold text-[#7B6100] underline hover:text-[#4D3900]">
+                        All expenses
+                    </a>
+
+                </div>
+
+                <div class="overflow-x-auto">
+
+                    <table class="min-w-full">
+
+                        <thead>
+
+                            <tr class="border-b border-[#F2C94C] text-left text-[#5D4300]">
+                                <th class="py-3 font-bold">Time</th>
+                                <th class="font-bold">Expense</th>
+                                <th class="font-bold">Wallet</th>
+                                <th class="text-right font-bold">Amount</th>
+                            </tr>
+
+                        </thead>
+
+                        <tbody>
+
+                            @forelse($dashboard['todayExpenses'] as $expense)
+
+                                <tr
+                                    wire:key="today-{{ $expense->id }}"
+                                    class="border-b border-[#F6E7AF] transition hover:bg-[#FFFDF5]">
+
+                                    <td class="py-4 text-[#4D3900]">
+                                        {{ $expense->created_at->format('h:i A') }}
+                                    </td>
+
+                                    <td>
+
+                                        <div class="font-semibold text-[#4D3900]">
+                                            {{ $expense->description }}
+                                        </div>
+
+                                        <div class="mt-1 flex flex-wrap gap-2">
+
+                                            @foreach($expense->items->pluck('category.category_name')->filter()->unique() as $categoryName)
+
+                                                <span class="inline-flex items-center rounded-full bg-[#FFF2C7] px-3 py-1 text-xs font-semibold text-[#7A5A00]">
+                                                    {{ $categoryName }}
+                                                </span>
+
+                                            @endforeach
+
+                                            @if($expense->items->count() > 1)
+                                                <span class="text-xs text-gray-500">
+                                                    {{ $expense->items->count() }} items
+                                                </span>
+                                            @endif
+
+                                        </div>
+
+                                    </td>
+
+                                    <td class="text-[#4D3900]">
+                                        {{ $expense->wallet?->name ?? '-' }}
+                                    </td>
+
+                                    <td class="text-right font-bold text-[#B3123A]">
+                                        -₱{{ number_format($expense->amount, 2) }}
+                                    </td>
+
+                                </tr>
+
+                            @empty
+
+                                <tr>
+
+                                    <td colspan="4" class="py-14 text-center">
+
+                                        <div class="flex flex-col items-center">
+
+                                            <i class="fa-solid fa-receipt mb-3 text-4xl text-[#E5C85C]"></i>
+
+                                            <p class="text-lg font-semibold text-[#6A4B00]">
+                                                Nothing spent today
+                                            </p>
+
+                                            <p class="mt-1 text-sm text-gray-500">
+                                                Use "Quick expense" to log one in a few taps.
+                                            </p>
+
+                                        </div>
+
+                                    </td>
+
+                                </tr>
+
+                            @endforelse
+
+                        </tbody>
+
+                    </table>
 
                 </div>
 
@@ -104,106 +233,153 @@
 
         </div>
 
-    </div>
-    <!-- Bottom -->
+        {{-- ================= RIGHT: breakdown + wallets ================= --}}
+        <div class="col-span-12 space-y-6 xl:col-span-4">
 
-    <div class="bg-white border-2 border-yellow-400 rounded-[28px] p-6">
+            {{-- Expense breakdown --}}
+            <div class="rounded-[28px] border-2 border-[#F3C400] bg-white p-6">
 
-        <div class="grid grid-cols-12 gap-8">
+                <div class="flex items-center justify-between">
 
-            <!-- Category Chart -->
-            <div class="w-[440px] h-[440px]">
-                <canvas id="categoryChart"></canvas>
+                    <h2 class="text-2xl font-bold text-[#4D3900]">
+                        Expense Breakdown
+                    </h2>
+
+                    <span class="text-sm text-gray-500">
+                        This month
+                    </span>
+
+                </div>
+
+                @if(count($dashboard['bubbles']['bubbles']))
+
+                    <svg
+                        viewBox="{{ $dashboard['bubbles']['viewBox'] }}"
+                        class="mx-auto mt-4 h-[250px] w-full"
+                        role="img"
+                        aria-label="Share of this month's spending by category">
+
+                        @foreach($dashboard['bubbles']['bubbles'] as $i => $bubble)
+
+                            @php
+                                $showName = $bubble['r'] >= 22;
+                            @endphp
+
+                            <g wire:key="bubble-{{ $bubble['name'] }}">
+
+                                <title>{{ $bubble['name'] }}: ₱{{ number_format($bubble['value'], 2) }}</title>
+
+                                <circle
+                                    cx="{{ $bubble['cx'] }}"
+                                    cy="{{ $bubble['cy'] }}"
+                                    r="{{ $bubble['r'] }}"
+                                    fill="{{ $palette[$i % count($palette)] }}"></circle>
+
+                                <text
+                                    x="{{ $bubble['cx'] }}"
+                                    y="{{ $bubble['cy'] }}"
+                                    dy="{{ $showName ? '-0.05em' : '0.35em' }}"
+                                    text-anchor="middle"
+                                    font-weight="700"
+                                    fill="#4D3900"
+                                    font-size="{{ round($bubble['r'] * 0.4, 2) }}">{{ $percent($bubble['percent']) }}</text>
+
+                                @if($showName)
+                                    <text
+                                        x="{{ $bubble['cx'] }}"
+                                        y="{{ round($bubble['cy'] + $bubble['r'] * 0.36, 2) }}"
+                                        text-anchor="middle"
+                                        fill="#4D3900"
+                                        font-size="{{ round($bubble['r'] * 0.2, 2) }}">{{ \Illuminate\Support\Str::limit($bubble['name'], 11, '.') }}</text>
+                                @endif
+
+                            </g>
+
+                        @endforeach
+
+                    </svg>
+
+                    {{-- Legend: same order and colors as the bubbles above --}}
+                    <ul class="mt-3 flex flex-wrap justify-center gap-x-5 gap-y-2" aria-label="Bubble chart legend">
+
+                        @foreach($dashboard['bubbles']['bubbles'] as $i => $bubble)
+
+                            <li wire:key="legend-{{ $bubble['name'] }}" class="flex items-center gap-2 text-sm text-[#4D3900]">
+
+                                <span
+                                    class="h-3 w-3 shrink-0 rounded-full"
+                                    style="background: {{ $palette[$i % count($palette)] }}"></span>
+
+                                {{ $bubble['name'] }}
+
+                            </li>
+
+                        @endforeach
+
+                    </ul>
+
+                    @if(count($dashboard['otherCategories']))
+
+                        <h3 class="mt-4 font-bold text-[#4D3900]">
+                            Other categories
+                        </h3>
+
+                        <ul class="mt-3 space-y-3">
+
+                            @foreach(array_slice($dashboard['otherCategories'], 0, 4) as $j => $other)
+
+                                <li class="flex items-center justify-between text-sm" wire:key="other-{{ $other['name'] }}">
+
+                                    <span class="flex items-center gap-3 text-[#4D3900]">
+                                        <span
+                                            class="h-3 w-3 rounded-full"
+                                            style="background: {{ $palette[(count($dashboard['bubbles']['bubbles']) + $j) % count($palette)] }}"></span>
+                                        {{ $other['name'] }}
+                                    </span>
+
+                                    <span class="font-semibold text-[#4D3900]">
+                                        {{ $percent($other['percent']) }}
+                                    </span>
+
+                                </li>
+
+                            @endforeach
+
+                        </ul>
+
+                    @endif
+
+                    <a
+                        href="{{ route('reports.index') }}"
+                        class="mt-5 block rounded-2xl border border-[#F2C94C] py-2 text-center text-sm font-semibold text-[#6A4B00] transition hover:bg-[#FFF6DA]">
+                        See all in Reports
+                    </a>
+
+                @else
+
+                    <div class="flex h-52 flex-col items-center justify-center text-center">
+
+                        <i class="fa-solid fa-chart-pie mb-3 text-4xl text-[#E5C85C]"></i>
+
+                        <p class="font-semibold text-[#6A4B00]">
+                            No spending this month yet
+                        </p>
+
+                        <p class="mt-1 text-sm text-gray-500">
+                            Your categories will show up here.
+                        </p>
+
+                    </div>
+
+                @endif
+
             </div>
+
+            {{-- Wallets --}}
+            <livewire:dashboard.wallets />
 
         </div>
 
     </div>
-@push('scripts')
 
-<script>
-
-document.addEventListener("DOMContentLoaded", function () {
-
-
-    // Category Chart
-    new Chart(document.getElementById('categoryChart'), {
-
-        type: 'doughnut',
-
-        data: {
-
-            labels: @json($dashboard['chartLabels']),
-
-            datasets: [{
-
-                data: @json($dashboard['chartData']),
-
-                backgroundColor: [
-
-                    '#F7B6D2',
-
-                    '#F5C000',
-
-                    '#FF9B85',
-
-                    '#FFD400',
-
-                    '#F4719B',
-
-                    '#F2EA52'
-
-                ],
-
-                borderWidth: 0
-
-            }]
-
-        },
-
-        options: {
-
-            responsive: true,
-
-            maintainAspectRatio: false,
-
-            cutout: '62%',
-
-            plugins: {
-
-                legend: {
-
-                    position: 'bottom',
-
-                    labels: {
-
-                        boxWidth: 10,
-
-                        usePointStyle: true,
-
-                        pointStyle: 'circle',
-
-                        padding: 12,
-
-                        font: {
-
-                            size: 11
-
-                        }
-
-                    }
-
-                }
-
-            }
-
-        }
-
-    });
-
-});
-
-</script>
-
-@endpush
-@endsection
+</div>

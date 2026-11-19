@@ -1,3 +1,6 @@
+{{-- resources/views/livewire/expenses/partials/items-editor.blade.php --}}
+{{-- Shared by the "Add" form and the "Edit" modal. Uses $items, $categories and $total from the component. --}}
+
 <div>
 
     <div class="mb-3 flex items-center justify-between">
@@ -41,6 +44,22 @@
                         class="mt-1 text-xs text-[#8A6A00]">
                         Suggesting a category...
                     </p>
+
+                    {{-- What the receipt actually printed, when it differs from the name --}}
+                    @if(! empty($item['raw_text']) && \Illuminate\Support\Str::lower($item['raw_text']) !== \Illuminate\Support\Str::lower($item['description']))
+
+                        @if(! empty($item['name_guess']))
+                            <p class="mt-1 text-xs text-[#B45309]">
+                                <i class="fa-solid fa-wand-magic-sparkles"></i>
+                                AI guess. The receipt says "{{ $item['raw_text'] }}".
+                            </p>
+                        @else
+                            <p class="mt-1 text-xs text-gray-400">
+                                Receipt: {{ $item['raw_text'] }}
+                            </p>
+                        @endif
+
+                    @endif
 
                     @error('items.'.$i.'.description')
                         <p class="mt-1 text-sm text-red-500">

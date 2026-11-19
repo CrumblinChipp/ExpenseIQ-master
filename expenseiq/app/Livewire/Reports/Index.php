@@ -5,16 +5,13 @@ namespace App\Livewire\Reports;
 use App\Models\Category;
 use App\Services\ReportService;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Redirect;
 use Livewire\Component;
 
 class Index extends Component
 {
-    public $month;
-
-    public $category = 'all';
-
-    public $report = [];
+    // Year shown in the calendar and the category / month chart.
+    // (The trend charts always show the most recent 30 days and 12 weeks.)
+    public $year;
 
     // Export Modal
     public bool $showExportModal = false;
@@ -24,23 +21,9 @@ class Index extends Component
     public $exportCategory = 'all';
     public $exportFormat = 'csv';
 
-    public function mount(ReportService $reportService)
+    public function mount()
     {
-        $this->month = 'all';
-
-        $this->loadReport($reportService);
-    }
-
-    public function updatedMonth(ReportService $reportService)
-    {
-        $this->loadReport($reportService);
-    
-    }
-
-    public function updatedCategory(ReportService $reportService)
-    {
-        $this->loadReport($reportService);
-        
+        $this->year = now()->year;
     }
 
     // =========================
@@ -77,26 +60,24 @@ class Index extends Component
         ]);
     }
 
-    private function loadReport(ReportService $reportService)
-    {
-        $this->report = $reportService->getMonthlyReport(
-            Auth::id(),
-            $this->month,
-            now()->year,
-            $this->category
-        );
-
-        $this->dispatch(
-            'report-chart-updated',
-            labels: $this->report['chartLabels'],
-            data: $this->report['chartData'],
-        );
-    }
-
     public function render()
     {
+        $service = app(ReportService::class);
+        $years = $service->availableYears(Auth::id());
+
+        // The year comes from the browser, so only accept a year that is in the list.
+        $year = (int) $this->year;
+
+        if (! in_array($year, $years, true)) {
+            $year = now()->year;
+        }
+
+        $this->year = $year;
+
         return view('livewire.reports.index', [
-            'report' => $this->report,
+            'year' => $year,
+            'years' => $years,
+            'overview' => $service->getRecordsOverview(Auth::id(), $year),
             'categories' => Category::visibleTo(Auth::id())->orderBy('category_name')->get(),
         ])->layout('layouts.app');
     }

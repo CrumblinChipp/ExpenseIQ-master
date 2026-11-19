@@ -76,7 +76,7 @@
 
                     <i class="fa-solid fa-chart-column w-5"></i>
 
-                    Reports
+                    Analytics
 
                 </a>
                 

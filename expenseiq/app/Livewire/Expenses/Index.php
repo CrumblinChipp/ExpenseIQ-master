@@ -14,6 +14,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use App\Models\Wallet;
+use App\Services\WalletService;
 
 class Index extends Component
 {
@@ -23,6 +25,7 @@ class Index extends Component
     public $description = '';   // title of the whole purchase, e.g. "SM Supermarket"
     public $expense_date = '';
     public $notes = '';
+    public $wallet_id = '';   // wallet the money comes from ('' = none)
 
 
     // Items on the expense. Each row:
@@ -60,8 +63,15 @@ class Index extends Component
     public function mount()
     {
         $this->expense_date = now()->toDateString();
+        $this->wallet_id = $this->defaultWalletId();
         $this->items = [$this->blankItem()];
         $this->refreshCategoryOptions();
+    }
+
+    /** The user's first wallet, so the form starts with one selected. */
+    protected function defaultWalletId()
+    {
+        return Wallet::where('user_id', Auth::id())->orderBy('id')->value('id') ?? '';
     }
 
     protected function rules()
@@ -70,6 +80,7 @@ class Index extends Component
             'description' => 'required|string|max:255',
             'expense_date' => 'required|date',
             'notes' => 'nullable|string',
+            'wallet_id' => ['nullable', Rule::exists('wallets', 'id')->where('user_id', Auth::id())],
 
             'items' => 'required|array|min:1|max:50',
             'items.*.description' => 'required|string|max:255',
@@ -105,6 +116,8 @@ class Index extends Component
             'description' => '',
             'category_id' => '',
             'amount' => '',
+            'raw_text' => null,        // what the receipt printed for this line (set by a scan)
+            'name_guess' => false,     // true while the name is an AI guess the user hasn't edited
             'category_source' => 'manual',
             'ai_suggested_category_id' => null,
             'ai_confidence' => null,
@@ -155,6 +168,11 @@ class Index extends Component
     //  AI CATEGORY SUGGESTION (per item)
 
 
+    /**
+     * Livewire calls this for any change inside $items.
+     * $key looks like "0.description" or "2.category_id".
+     * Use wire:model.blur on the item name so it runs once per item.
+     */
     public function updatedItems($value, $key): void
     {
         [$index, $field] = array_pad(explode('.', $key, 2), 2, null);
@@ -170,6 +188,7 @@ class Index extends Component
         }
 
         if ($field === 'description') {
+            $this->items[$index]['name_guess'] = false; // the user has checked / changed the name
             $this->suggestCategoryFor((int) $index);
         }
     }
@@ -228,6 +247,8 @@ class Index extends Component
 
     protected function selectCategory(int $index, Category $category): void
     {
+        // The user chose this, so it counts as a manual choice.
+        // (ai_suggested_category_id stays, so accuracy can still be measured.)
         $this->items[$index]['category_id'] = $category->id;
         $this->items[$index]['category_source'] = 'manual';
 
@@ -323,6 +344,12 @@ class Index extends Component
 
     //  RECEIPT SCANNING
 
+
+    /**
+     * Called from the browser (resources/js/receipt-scanner.js) with the text Tesseract.js read.
+     * Fills the form with the merchant, date and items, then returns a small summary
+     * that the scanning animation shows. The user reviews everything before saving.
+     */
     public function parseReceipt(string $text): array
     {
         $this->scanMessage = null;
@@ -337,7 +364,7 @@ class Index extends Component
             return ['ok' => false, 'message' => 'Receipts can only be scanned on the add-expense form.'];
         }
 
-        // Protects the Gemini quota: max 10 scans per minute per user.
+        // Protect your Gemini quota: max 10 scans per minute per user.
         if (! RateLimiter::attempt('receipt-scan:' . Auth::id(), 10, fn () => true, 60)) {
             return ['ok' => false, 'message' => 'Too many scans in a short time. Please wait a minute and try again.'];
         }
@@ -382,6 +409,8 @@ class Index extends Component
             'matches'       => $this->printedTotal === null ? null : abs($this->printedTotal - $total) < 0.01,
             'items'         => collect($this->items)->map(fn ($item) => [
                 'name'     => $item['description'],
+                'raw'      => $item['raw_text'] ?? null,
+                'guess'    => (bool) ($item['name_guess'] ?? false),
                 'amount'   => number_format((float) $item['amount'], 2),
                 'category' => $categories->firstWhere('id', $item['category_id'])?->category_name,
             ])->all(),
@@ -400,18 +429,19 @@ class Index extends Component
         DB::transaction(function () {
             $expense = Expense::create([
                 'user_id' => Auth::id(),
+                'wallet_id' => $this->wallet_id ?: null,
                 'description' => $this->description,
-                'amount' => $this->itemsTotal(), // total = sum of the items
+                'amount' => $this->itemsTotal(),
                 'expense_date' => $this->expense_date,
                 'notes' => $this->notes,
             ]);
 
             $expense->items()->createMany($this->itemRows());
+
+            app(WalletService::class)->charge($expense->wallet_id, (float) $expense->amount);
         });
 
-        session()->flash('success', 'Expense added successfully.');
-
-        $this->resetForm();
+        $this->dispatch('expense-saved');
     }
 
 
@@ -433,12 +463,15 @@ class Index extends Component
         $this->description = $expense->description;
         $this->expense_date = $expense->expense_date;
         $this->notes = $expense->notes;
+        $this->wallet_id = $expense->wallet_id ?? '';
 
         $this->items = $expense->items->map(fn ($item) => [
             'uid' => (string) Str::uuid(),
             'description' => $item->description,
             'category_id' => $item->category_id,
             'amount' => $item->amount,
+            'raw_text' => null,
+            'name_guess' => false,
             'category_source' => $item->category_source ?? 'manual',
             'ai_suggested_category_id' => $item->ai_suggested_category_id,
             'ai_confidence' => $item->ai_confidence,
@@ -459,25 +492,27 @@ class Index extends Component
             $expense = Expense::where('user_id', Auth::id())
                 ->findOrFail($this->editingExpenseId);
 
+            // Put the old amount back in the old wallet, then take the new amount from the chosen one.
+            $oldWalletId = $expense->wallet_id;
+            $oldAmount   = (float) $expense->amount;
+
             $expense->update([
+                'wallet_id' => $this->wallet_id ?: null,
                 'description' => $this->description,
                 'amount' => $this->itemsTotal(),
                 'expense_date' => $this->expense_date,
                 'notes' => $this->notes,
             ]);
 
-            // Simplest safe way to apply added / removed / changed items.
-            // The AI suggestion data travels with each row, so nothing is lost.
             $expense->items()->delete();
             $expense->items()->createMany($this->itemRows());
+
+            $wallets = app(WalletService::class);
+            $wallets->refund($oldWalletId, $oldAmount);
+            $wallets->charge($expense->wallet_id, (float) $expense->amount);
         });
 
-        session()->flash('success', 'Expense updated successfully.');
-
-        $this->showEditModal = false;
-        $this->editingExpenseId = null;
-
-        $this->resetForm();
+        $this->dispatch('expense-saved');
     }
 
     public function cancelEdit()
@@ -510,13 +545,21 @@ class Index extends Component
 
     public function deleteExpense()
     {
-        // Items are removed automatically (cascade on expense_items.expense_id).
-        Expense::where('user_id', Auth::id())
-            ->findOrFail($this->deleteExpenseId)
-            ->delete();
+        DB::transaction(function () {
+            $expense = Expense::where('user_id', Auth::id())
+                ->findOrFail($this->deleteExpenseId);
+
+            // Give the money back to the wallet it was taken from.
+            app(WalletService::class)->refund($expense->wallet_id, (float) $expense->amount);
+
+            // Items are removed automatically (cascade on expense_items.expense_id).
+            $expense->delete();
+        });
 
         $this->deleteExpenseId = null;
         $this->showDeleteModal = false;
+
+        $this->dispatch('expense-saved');
 
         session()->flash('success', 'Expense deleted successfully.');
     }
@@ -556,6 +599,7 @@ class Index extends Component
         $this->showDeleteModal = false;
         $this->showUnsavedModal = false;
         $this->showEditUnsavedModal = false;
+        $this->wallet_id = $this->defaultWalletId();
     }
 
 
@@ -573,6 +617,9 @@ class Index extends Component
             'categories' => $this->allCategories(),
 
             'total' => $this->itemsTotal(),
+
+            'wallets' => Wallet::where('user_id', Auth::id())->orderBy('id')->get(),
+            
         ])->layout('layouts.app');
     }
 }
