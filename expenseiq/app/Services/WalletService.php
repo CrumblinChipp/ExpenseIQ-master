@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Models\Wallet;
+use App\Models\WalletDeposit;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The only place that changes a wallet's balance because of an expense.
@@ -24,6 +26,27 @@ class WalletService
     public function refund(int|string|null $walletId, float $amount): void
     {
         $this->move($walletId, $amount);
+    }
+
+    /**
+     * Money was added to a wallet: record the deposit AND raise the balance, together or not at all.
+     * The caller must already have checked that the wallet belongs to $userId.
+     */
+    public function deposit(int $userId, int|string $walletId, string $amount, ?string $source = null): WalletDeposit
+    {
+        return DB::transaction(function () use ($userId, $walletId, $amount, $source) {
+            $deposit = WalletDeposit::create([
+                'user_id'      => $userId,
+                'wallet_id'    => $walletId,
+                'amount'       => $amount,
+                'source'       => $source,
+                'deposited_on' => now()->toDateString(),
+            ]);
+
+            $this->move($walletId, (float) $amount);
+
+            return $deposit;
+        });
     }
 
     private function move(int|string|null $walletId, float $delta): void

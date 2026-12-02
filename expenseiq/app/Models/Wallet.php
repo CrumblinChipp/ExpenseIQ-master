@@ -37,6 +37,11 @@ class Wallet extends Model
         return $this->hasMany(Expense::class);
     }
 
+    public function deposits(): HasMany
+    {
+        return $this->hasMany(WalletDeposit::class);
+    }
+
     public function typeLabel(): string
     {
         return self::TYPES[$this->type]['label'] ?? 'Wallet';

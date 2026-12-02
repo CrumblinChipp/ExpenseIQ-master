@@ -3,7 +3,9 @@
 namespace App\Livewire\Dashboard;
 
 use App\Models\Wallet;
+use App\Services\WalletService;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\On;
@@ -26,6 +28,7 @@ class Wallets extends Component
 
     // A quick expense (or any expense) changed a balance: handling the event re-renders the list.
     #[On('expense-saved')]
+    #[On('wallets-updated')]
     public function refreshList(): void
     {
         //
@@ -124,6 +127,47 @@ class Wallets extends Component
         $this->closeForm();
 
         $this->dispatch('wallets-updated');
+    }
+
+    /**
+     * Called from the "Add money" keypad (resources/js/add-money.js).
+     * Returns ['ok' => true] or ['ok' => false, 'message' => '...'].
+     *
+     * @param string          $amount   e.g. "250.5"
+     * @param int|string|null $walletId
+     * @param string|null     $source   where the money came from, e.g. "Salary" (optional)
+     */
+    public function addMoney(string $amount, $walletId, ?string $source = null): array
+    {
+        $userId = Auth::id();
+        $source = filled($source) ? Str::limit(Str::squish($source), 60, '') : null;
+
+        $validator = Validator::make(
+            ['amount' => $amount, 'wallet_id' => $walletId],
+            [
+                'amount'    => ['required', 'numeric', 'min:0.01', 'max:9999999.99', 'decimal:0,2'],
+                'wallet_id' => ['required', Rule::exists('wallets', 'id')->where('user_id', $userId)],
+            ],
+            [
+                'amount.required'  => 'Enter an amount first.',
+                'amount.numeric'   => 'Enter an amount first.',
+                'amount.min'       => 'Enter an amount first.',
+                'amount.max'       => 'That amount is too large.',
+                'amount.decimal'   => 'Use at most 2 decimal places.',
+                'wallet_id.exists' => 'That wallet no longer exists.',
+            ]
+        );
+
+        if ($validator->fails()) {
+            return ['ok' => false, 'message' => $validator->errors()->first()];
+        }
+
+        app(WalletService::class)->deposit($userId, $walletId, $amount, $source);
+
+        // The dashboard totals, the list and the quick expense buttons listen for this.
+        $this->dispatch('wallets-updated');
+
+        return ['ok' => true];
     }
 
     public function render()
