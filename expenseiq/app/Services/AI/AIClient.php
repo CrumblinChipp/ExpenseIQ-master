@@ -11,7 +11,11 @@ use Throwable;
 
 /**
  * The only class in the app that talks to Gemini.
- * Feature classes (ExpenseCategorizer, ReceiptParser, ...) call structured().
+ * Feature classes (ExpenseCategorizer, ReceiptParser, ...) call structured() for JSON answers;
+ * the chat bubble calls chat() for plain-text conversation.
+ *
+ * NOTE: the class is named AiClient, so the file must be named AiClient.php exactly
+ * (Linux/Docker autoloading is case-sensitive).
  */
 class AiClient
 {
@@ -178,6 +182,95 @@ class AiClient
         ]);
 
         return $data;
+    }
+
+    /**
+     * Plain-text conversation. Returns the assistant's reply.
+     *
+     * @param string $system    Instructions + any data the assistant may use.
+     * @param array  $messages  [['role' => 'user'|'assistant', 'content' => '...'], ...] oldest first,
+     *                          starting with a 'user' message.
+     *
+     * @throws AiException
+     */
+    public function chat(
+        string $system,
+        array $messages,
+        string $tier = self::FLASH,
+        float $temperature = 0.3,
+        string $feature = 'chat',
+    ): string {
+        $model = $this->modelFor($tier);
+        $this->imageKb = 0;
+
+        if ($this->apiKey === '') {
+            $this->fail('GEMINI_API_KEY is not set in .env.', 'config', $model, $feature);
+        }
+
+        $contents = array_map(fn (array $m) => [
+            'role'  => $m['role'] === 'assistant' ? 'model' : 'user',
+            'parts' => [['text' => (string) $m['content']]],
+        ], array_values($messages));
+
+        $started = microtime(true);
+
+        try {
+            $response = Http::withHeaders(['x-goog-api-key' => $this->apiKey])
+                ->acceptJson()
+                ->asJson()
+                ->connectTimeout(5)  // a dead/blocked connection fails fast instead of hanging
+                ->timeout(20)        // Flash 20s + the Flash-Lite fallback 20s stays under PHP's 60s limit
+                ->post("{$this->baseUrl}/models/{$model}:generateContent", [
+                    'systemInstruction' => ['parts' => [['text' => $system]]],
+                    'contents'          => $contents,
+                    'generationConfig'  => ['temperature' => $temperature],
+                ]);
+        } catch (ConnectionException $e) {
+            $this->fail('Could not reach Gemini: ' . $e->getMessage(), 'connection', $model, $feature, $e);
+        }
+
+        $json = $response->json() ?? [];
+
+        if ($response->status() === 429) {
+            $this->fail(
+                'Gemini quota reached: ' . data_get($json, 'error.message', 'too many requests'),
+                'rate_limited', $model, $feature
+            );
+        }
+
+        if ($response->failed()) {
+            $this->fail(
+                'Gemini error ' . $response->status() . ': ' . data_get($json, 'error.message', 'unknown error'),
+                'http_error', $model, $feature
+            );
+        }
+
+        if ($block = data_get($json, 'promptFeedback.blockReason')) {
+            $this->fail("Request blocked by Gemini ({$block}).", 'blocked', $model, $feature);
+        }
+
+        $text = collect(data_get($json, 'candidates.0.content.parts', []))
+            ->reject(fn ($part) => ! empty($part['thought']))
+            ->pluck('text')
+            ->filter()
+            ->implode('');
+
+        if ($text === '') {
+            $finish = data_get($json, 'candidates.0.finishReason', 'unknown');
+            $this->fail("Gemini returned no text (finishReason: {$finish}).", 'empty', $model, $feature);
+        }
+
+        // Log usage, never the prompt or response text (expense data is private).
+        Log::info('ai.request', [
+            'feature'       => $feature,
+            'model'         => $model,
+            'latency_ms'    => (int) ((microtime(true) - $started) * 1000),
+            'image_kb'      => 0,
+            'input_tokens'  => data_get($json, 'usageMetadata.promptTokenCount'),
+            'output_tokens' => data_get($json, 'usageMetadata.candidatesTokenCount'),
+        ]);
+
+        return trim($text);
     }
 
     private function modelFor(string $tier): string

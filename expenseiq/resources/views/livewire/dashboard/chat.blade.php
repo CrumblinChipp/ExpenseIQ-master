@@ -93,15 +93,17 @@
                     <p class="font-semibold text-[#6A4B00]">What would you like to know?</p>
 
                     <p class="mt-1 text-xs text-gray-500">
-                        I can see your expenses and categories for this month.
+                        I can see your expenses, wallets, income and spending habits.
                     </p>
 
                     <div class="mt-5 flex flex-wrap justify-center gap-2">
 
                         @foreach([
                             'What is my average expense this month?',
-                            'Which category do I spend the most on?',
-                            'How does this month compare to last month?',
+                            'Which day of the week do I spend the most?',
+                            'How much money do I have on hand?',
+                            'How much did I save this month?',
+                            'Which category is rising compared to last month?',
                         ] as $suggestion)
 
                             <button

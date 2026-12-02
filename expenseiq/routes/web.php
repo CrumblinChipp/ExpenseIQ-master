@@ -8,6 +8,7 @@ use App\Http\Controllers\OnboardingController;
 use App\Http\Controllers\ExpenseController;
 use App\Http\Controllers\ExportController;
 use App\Http\Controllers\SettingsController;
+use App\Http\Controllers\TourController;
 
 // Livewire
 use App\Livewire\Dashboard\Index as DashboardIndex;
@@ -25,15 +26,21 @@ Route::middleware('guest')->group(function () {
 Route::middleware('auth')->group(function () {
   
     //  Onboarding
-    Route::get('/welcome', [OnboardingController::class, 'step1'])
-        ->name('welcome.step1');
-    Route::post('/welcome', [OnboardingController::class, 'saveStep1'])
-        ->name('welcome.step1.save');
-    Route::get('/welcome/finish', [OnboardingController::class, 'step2'])
-        ->name('welcome.step2');
-    Route::post('/welcome/finish', [OnboardingController::class, 'finish'])
-        ->name('welcome.finish');
-   
+    Route::get('/welcome', [OnboardingController::class, 'step1'])->name('welcome.step1');
+    Route::post('/welcome', [OnboardingController::class, 'saveStep1'])->name('welcome.step1.save');
+
+    Route::get('/welcome/wallet', [OnboardingController::class, 'step2'])->name('welcome.step2');
+    Route::post('/welcome/wallet', [OnboardingController::class, 'saveStep2'])->name('welcome.step2.save');
+
+    Route::get('/welcome/expense', [OnboardingController::class, 'step3'])->name('welcome.step3');
+    Route::post('/welcome/expense', [OnboardingController::class, 'saveStep3'])->name('welcome.step3.save');
+
+    Route::get('/welcome/finish', [OnboardingController::class, 'step4'])->name('welcome.step4');
+    Route::post('/welcome/finish', [OnboardingController::class, 'finish'])->name('welcome.finish');
+
+    //  Page tours
+    Route::post('/tour/{page}/seen', [TourController::class, 'seen'])->name('tour.seen');
+
     //  Dashboard (Livewire)
     Route::get('/dashboard', DashboardIndex::class)
         ->name('dashboard');

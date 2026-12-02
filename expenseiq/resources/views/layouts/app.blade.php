@@ -19,7 +19,7 @@
 <div class="flex min-h-screen">
 
     {{-- Sidebar --}}
-    <aside class="w-60 bg-[#FDE68A] flex flex-col justify-between p-6 shadow-lg">
+        <aside class="w-60 bg-[#FDE68A] flex flex-col justify-between p-6 shadow-lg" data-tour="sidebar">
 
         <div>
 
@@ -128,6 +128,19 @@
 
 @auth
     <livewire:chat />
+
+    @php
+        $tourPage = match (true) {
+            request()->routeIs('dashboard')  => 'dashboard',
+            request()->routeIs('expenses.*') => 'expenses',
+            request()->routeIs('reports.*')  => 'reports',
+            default                          => null,
+        };
+    @endphp
+
+    @if($tourPage)
+        <x-page-tour :page="$tourPage" />
+    @endif
 @endauth
 @livewireScripts
 @stack('scripts')

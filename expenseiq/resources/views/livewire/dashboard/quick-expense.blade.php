@@ -4,6 +4,7 @@
     <button
         type="button"
         x-on:click="openModal()"
+        data-tour="quick-expense"
         class="flex items-center gap-2 rounded-2xl bg-[#F5C000] px-6 py-3 font-bold text-[#4D3900] shadow-sm transition hover:bg-yellow-400">
 
         <i class="fa-solid fa-bolt"></i>

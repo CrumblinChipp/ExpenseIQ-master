@@ -21,7 +21,7 @@ class ReportService
     private const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
     /** Items of one user, joined to their purchase, optionally limited to one category. */
-    private function itemsQuery(int $userId, $category = 'all')
+    private function itemsQuery(int $userId, $category = 'all', ?array $categoryIds = null)
     {
         return ExpenseItem::query()
             ->join('expenses', 'expenses.id', '=', 'expense_items.expense_id')
@@ -29,6 +29,11 @@ class ReportService
             ->when(
                 filled($category) && $category !== 'all',
                 fn ($q) => $q->where('expense_items.category_id', $category)
+            )
+            // null = no filter. An empty array matches nothing, which is right for "nothing ticked".
+            ->when(
+                $categoryIds !== null,
+                fn ($q) => $q->whereIn('expense_items.category_id', $categoryIds)
             );
     }
 
@@ -48,14 +53,14 @@ class ReportService
         return range($to, min($from, $to));
     }
 
-    public function getRecordsOverview(int $userId, int $year): array
+    public function getRecordsOverview(int $userId, int $year, ?array $categoryIds = null): array
     {
         $today = now()->startOfDay();
 
         return [
-            'calendar'  => $this->spendingCalendar($userId, $year, $today),
-            'trends'    => $this->trends($userId, $today),
-            'breakdown' => $this->categoryBreakdown($userId, $year),
+            'calendar'  => $this->spendingCalendar($userId, $year, $today, $categoryIds),
+            'trends'    => $this->trends($userId, $today, $categoryIds),
+            'breakdown' => $this->categoryBreakdown($userId, $year, $categoryIds),
         ];
     }
 
@@ -63,11 +68,11 @@ class ReportService
      * Total spent per day between two dates (inclusive), as ['2026-11-19' => 350.0, ...].
      * Days without spending are simply missing.
      */
-    private function dailyTotals(int $userId, Carbon $from, Carbon $to): array
+    private function dailyTotals(int $userId, Carbon $from, Carbon $to, ?array $categoryIds = null): array
     {
         $totals = [];
 
-        $this->itemsQuery($userId)
+        $this->itemsQuery($userId, 'all', $categoryIds)
             ->whereDate('expenses.expense_date', '>=', $from->toDateString())
             ->whereDate('expenses.expense_date', '<=', $to->toDateString())
             ->selectRaw('expenses.expense_date as day, SUM(expense_items.amount) as total')
@@ -88,12 +93,12 @@ class ReportService
      * 0 = nothing spent, 1-4 = quartiles of the user's own spending days, so one huge
      * purchase does not wash out every other day.
      */
-    private function spendingCalendar(int $userId, int $year, Carbon $today): array
+    private function spendingCalendar(int $userId, int $year, Carbon $today, ?array $categoryIds = null): array
     {
         $start = Carbon::create($year, 1, 1)->startOfDay();
         $end   = Carbon::create($year, 12, 31)->startOfDay();
 
-        $perDay = $this->dailyTotals($userId, $start, $end);
+        $perDay = $this->dailyTotals($userId, $start, $end, $categoryIds);
 
         $positive = collect($perDay)->filter(fn ($v) => $v > 0)->sort()->values();
         $count    = $positive->count();
@@ -169,10 +174,10 @@ class ReportService
      * Daily = the last 30 days. Weekly = the last 12 rolling weeks of 7 days,
      * the newest week ending today.
      */
-    private function trends(int $userId, Carbon $today): array
+    private function trends(int $userId, Carbon $today, ?array $categoryIds = null): array
     {
-        $from   = $today->copy()->subDays(83); // 12 weeks, which also covers the last 30 days
-        $perDay = $this->dailyTotals($userId, $from, $today);
+        $from   = $today->copy()->subDays(83);
+        $perDay = $this->dailyTotals($userId, $from, $today, $categoryIds); 
 
         // Daily
         $labels = $titles = $data = [];
@@ -239,9 +244,9 @@ class ReportService
      * For the chosen year: every category that has spending, with its year total and its 12 monthly amounts.
      * Sorted biggest first, which is also the order the stacks are drawn in.
      */
-    private function categoryBreakdown(int $userId, int $year): array
+    private function categoryBreakdown(int $userId, int $year, ?array $categoryIds = null): array
     {
-        $rows = $this->itemsQuery($userId)
+        $rows = $this->itemsQuery($userId, 'all', $categoryIds) 
             ->whereYear('expenses.expense_date', $year)
             ->get([
                 'expenses.expense_date as expense_date',

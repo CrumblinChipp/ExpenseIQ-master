@@ -1,126 +1,90 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Welcome | ExpenseIQ</title>
+@php
+    $label = 'block text-[#5B4300] font-bold text-2xl mb-4';
+    $field = 'w-full h-20 rounded-2xl border border-gray-300 px-6 text-2xl outline-none focus:ring-2 focus:ring-yellow-500';
+@endphp
 
-    @vite(['resources/css/app.css','resources/js/app.js'])
+<x-onboarding-shell
+    :step="2"
+    icon="fa-wallet"
+    title="Add your first wallet"
+    subtitle="A wallet is anywhere you keep money: cash, a bank account, GCash... Your expenses will be taken out of it.">
 
-    <link rel="stylesheet"
-        href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
-</head>
+    <form action="{{ route('welcome.step2.save') }}" method="POST" class="mt-12 space-y-10">
 
-<body class="bg-[#FFF8E8] flex items-center justify-center min-h-screen">
+        @csrf
 
-<div class="w-full max-w-4xl">
-
-    <div class="bg-white border-4 border-yellow-400 rounded-[45px] px-20 py-16">
-
-        <!-- ICON -->
-
-        <div class="flex justify-center">
-
-            <div class="w-24 h-24 rounded-full bg-[#B8F29C] border-2 border-green-600 flex items-center justify-center">
-
-                <i class="fa-solid fa-check text-green-700 text-5xl"></i>
-
-            </div>
-
+        {{-- Name --}}
+        <div>
+            <label for="name" class="{{ $label }}">WALLET NAME</label>
+            <input
+                id="name"
+                type="text"
+                name="name"
+                value="{{ old('name') }}"
+                maxlength="40"
+                placeholder="e.g. Cash, BDO, GCash"
+                required
+                class="{{ $field }}">
         </div>
 
-        <!-- STEP -->
+        {{-- Type --}}
+        <div>
+            <label class="{{ $label }}">TYPE</label>
 
-        <p class="mt-8 text-center text-pink-600 font-bold text-2xl uppercase">
+            <div class="flex flex-wrap gap-3">
 
-            Step 2 of 2 — You're All Set!
+                @foreach($types as $key => $info)
 
-        </p>
+                    <label class="cursor-pointer">
 
-        <!-- TITLE -->
+                        <input
+                            type="radio"
+                            name="type"
+                            value="{{ $key }}"
+                            class="peer sr-only"
+                            @checked(old('type', 'cash') === $key)>
 
-        <h1 class="mt-5 text-center text-[56px] font-black text-[#5B4300]">
+                        <span class="inline-flex items-center gap-2 rounded-full border-2 border-yellow-400 bg-white px-6 py-3 text-xl font-semibold text-[#5B4300] transition hover:bg-yellow-50 peer-checked:bg-yellow-400 peer-focus-visible:ring-2 peer-focus-visible:ring-yellow-600">
+                            <i class="fa-solid {{ $info['icon'] }}"></i>
+                            {{ $info['label'] }}
+                        </span>
 
-            Welcome to ExpenseIQ!
+                    </label>
 
-        </h1>
-
-        <!-- DESCRIPTION -->
-
-        <p class="mt-5 text-center text-[24px] text-[#B3A477] leading-relaxed max-w-3xl mx-auto">
-
-            Your account is ready. Here's what you can do next to get started.
-
-        </p>
-
-        <!-- CARDS -->
-
-        <div class="mt-12 space-y-4">
-
-            <!-- CARD 1 -->
-
-            <div class="flex items-center gap-6 bg-[#FFF2AF] border-2 border-yellow-400 rounded-3xl px-8 py-6">
-
-                <div class="w-14 h-14 rounded-full bg-[#8B6400] flex items-center justify-center flex-shrink-0">
-
-                    <i class="fa-solid fa-plus text-white text-2xl"></i>
-
-                </div>
-
-                <div>
-
-                    <h3 class="text-[30px] font-bold text-[#5B4300]">
-
-                        Log your first expense
-
-                    </h3>
-
-                    <p class="text-[22px] text-[#6E5B25]">
-
-                        Track every peso from day one.
-
-                    </p>
-
-                </div>
+                @endforeach
 
             </div>
-
-            </div>
-
         </div>
 
-        <!-- BUTTON -->
+        {{-- Balance --}}
+        <div>
+            <label for="balance" class="{{ $label }}">HOW MUCH IS IN IT NOW? (₱)</label>
+            <input
+                id="balance"
+                type="number"
+                name="balance"
+                step="0.01"
+                min="0"
+                value="{{ old('balance') }}"
+                placeholder="0.00"
+                required
+                class="{{ $field }}">
+        </div>
 
-        <form action="{{ route('welcome.finish') }}" method="POST" class="mt-12">
+        <button
+            type="submit"
+            class="w-full h-20 rounded-2xl border-2 border-black bg-white text-[#5B4300] text-[34px] font-black transition hover:bg-yellow-100">
+            Continue
+            <i class="fa-solid fa-arrow-right ml-2"></i>
+        </button>
 
-            @csrf
+        <div class="flex items-center justify-between text-xl font-semibold text-[#8A6A00]">
+            <a href="{{ route('welcome.step1') }}" class="hover:underline">
+                <i class="fa-solid fa-arrow-left mr-1"></i> Back
+            </a>
+            <a href="{{ route('welcome.step3') }}" class="hover:underline">Skip for now</a>
+        </div>
 
-            <button
-                type="submit"
+    </form>
 
-                class="w-full
-                h-20
-                rounded-2xl
-                border-2
-                border-black
-                bg-white
-                text-[#5B4300]
-                text-[34px]
-                font-black
-                hover:bg-yellow-100
-                transition">
-
-                Go to my Dashboard
-
-                <i class="fa-solid fa-arrow-right ml-2"></i>
-
-            </button>
-
-        </form>
-
-    </div>
-
-</div>
-
-</body>
-</html>
+</x-onboarding-shell>

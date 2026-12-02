@@ -9,14 +9,20 @@
     @endif
 
     {{-- Header --}}
-    <div>
-        <h1 class="text-[48px] font-extrabold text-[#4D3900] leading-none">
-            Expenses
-        </h1>
+    <div class="flex items-start justify-between gap-4">
 
-        <p class="mt-2 text-lg text-[#6C6C6C]">
-            Track your daily expenses
-        </p>
+        <div>
+            <h1 class="text-[48px] font-extrabold text-[#4D3900] leading-none">
+                Expenses
+            </h1>
+
+            <p class="mt-2 text-lg text-[#6C6C6C]">
+                Track your daily expenses
+            </p>
+        </div>
+
+        <x-tour-button />
+
     </div>
 
     {{-- Add Expense Card --}}
@@ -32,7 +38,7 @@
                     Add New Expenses
                 </h2>
 
-                <div>
+                <div data-tour="scan-receipt">
 
                     <input
                         type="file"
@@ -121,7 +127,7 @@
             wire:submit="saveExpense"
             class="mt-8 space-y-6">
 
-            <div class="grid grid-cols-1 gap-6 md:grid-cols-3">
+            <div class="grid grid-cols-1 gap-6 md:grid-cols-3" data-tour="expense-details">
 
                 {{-- Title --}}
                 <div>
@@ -223,7 +229,7 @@
             </div>
 
             {{-- Buttons --}}
-            <div class="flex justify-end gap-4 pt-2">
+            <div class="flex justify-end gap-4 pt-2" data-tour="expense-save">
 
                 <button
                     type="button"
@@ -249,7 +255,7 @@
     </div>
 
     {{-- Expense Record Card --}}
-    <div class="rounded-[30px] border-2 border-[#F2C94C] bg-white p-8 shadow-sm">
+    <div class="rounded-[30px] border-2 border-[#F2C94C] bg-white p-8 shadow-sm" data-tour="expense-records">
 
         <div class="mb-6 flex items-center justify-between">
 
@@ -263,192 +269,198 @@
 
             <table class="min-w-full">
 
-<thead>
+            <thead>
 
-    <tr class="border-b border-[#F2C94C] text-[#5D4300]">
+                <tr class="border-b border-[#F2C94C] text-[#5D4300]">
 
-        <th class="py-4 text-left font-bold">
-            Date
-        </th>
+                    <th class="py-4 text-left font-bold">
+                        Date
+                    </th>
 
-        <th class="text-left font-bold">
-            Category
-        </th>
+                    <th class="text-left font-bold">
+                        Category
+                    </th>
 
-        <th class="text-left font-bold">
-            Title
-        </th>
+                    <th class="text-left font-bold">
+                        Title
+                    </th>
 
-        <th class="text-right font-bold">
-            Total
-        </th>
+                    <th class="text-right font-bold">
+                        Total
+                    </th>
 
-        <th class="text-center font-bold w-[140px]">
-            Action
-        </th>
+                    <th class="text-center font-bold w-[140px]">
+                        Action
+                    </th>
 
-    </tr>
+                </tr>
 
-</thead>
+            </thead>
 
-<tbody>
+            <tbody>
 
-    @forelse($expenses as $expense)
+                @forelse($expenses as $expense)
 
-        <tr
-            wire:key="expense-{{ $expense->id }}"
-            class="border-b border-[#F6E7AF] hover:bg-[#FFFDF5] transition">
+                    <tr
+                        wire:key="expense-{{ $expense->id }}"
+                        class="border-b border-[#F6E7AF] hover:bg-[#FFFDF5] transition">
 
-            {{-- Date --}}
-            <td class="py-5">
+                        {{-- Date --}}
+                        <td class="py-5">
 
-                <span class="text-[#4D3900]">
+                            <span class="text-[#4D3900]">
 
-                    {{ \Carbon\Carbon::parse($expense->expense_date)->format('M d, Y') }}
+                                {{ \Carbon\Carbon::parse($expense->expense_date)->format('M d, Y') }}
 
-                </span>
+                            </span>
 
-            </td>
+                        </td>
 
-            {{-- Categories (one pill per distinct category among the items) --}}
-            <td>
+                        {{-- Categories (one pill per distinct category among the items) --}}
+                        <td>
 
-                <div class="flex flex-wrap gap-2 py-2">
+                            <div class="flex flex-wrap gap-2 py-2">
 
-                    @foreach($expense->items->pluck('category.category_name')->filter()->unique() as $categoryName)
+                                @foreach($expense->items->pluck('category.category_name')->filter()->unique() as $categoryName)
 
-                        <span
-                            class="inline-flex items-center rounded-full bg-[#FFF2C7] px-4 py-2 text-sm font-semibold text-[#7A5A00]">
+                                    <span
+                                        class="inline-flex items-center rounded-full bg-[#FFF2C7] px-4 py-2 text-sm font-semibold text-[#7A5A00]">
 
-                            {{ $categoryName }}
+                                        {{ $categoryName }}
 
-                        </span>
+                                    </span>
 
-                    @endforeach
+                                @endforeach
 
-                </div>
+                            </div>
 
-            </td>
+                        </td>
 
-            {{-- Title + items --}}
-            <td>
+                        {{-- Title + items --}}
+                        <td>
 
-                <div class="font-semibold text-[#4D3900]">
+                            <div class="font-semibold text-[#4D3900]">
 
-                    {{ $expense->description }}
+                                {{ $expense->description }}
 
-                </div>
+                            </div>
 
-                @if($expense->items->count() > 1)
+                            @if($expense->items->count() > 1)
 
-                    <ul class="mt-1 space-y-0.5 text-sm text-gray-500">
+                                <ul class="mt-1 space-y-0.5 text-sm text-gray-500">
 
-                        @foreach($expense->items as $item)
+                                    @foreach($expense->items as $item)
 
-                            <li>
-                                {{ $item->description }}
-                                · ₱{{ number_format($item->amount, 2) }}
-                            </li>
+                                        <li>
+                                            {{ $item->description }}
+                                            · ₱{{ number_format($item->amount, 2) }}
+                                        </li>
 
-                        @endforeach
+                                    @endforeach
 
-                    </ul>
+                                </ul>
 
-                @endif
+                            @endif
 
-                @if($expense->notes)
+                            @if($expense->notes)
 
-                    <div class="mt-1 text-sm text-gray-500">
+                                <div class="mt-1 text-sm text-gray-500">
 
-                        {{ $expense->notes }}
+                                    {{ $expense->notes }}
 
-                    </div>
+                                </div>
 
-                @endif
+                            @endif
 
-            </td>
+                        </td>
 
-            {{-- Total --}}
-            <td class="text-right">
+                        {{-- Total --}}
+                        <td class="text-right">
 
-                <span class="font-bold text-[#5D4300]">
+                            <span class="font-bold text-[#5D4300]">
 
-                    ₱{{ number_format($expense->amount,2) }}
+                                ₱{{ number_format($expense->amount,2) }}
 
-                </span>
+                            </span>
 
-            </td>
+                        </td>
 
-            {{-- Actions --}}
-            <td>
+                        {{-- Actions --}}
+                        <td>
 
-                <div class="flex justify-center gap-3">
+                            <div class="flex justify-center gap-3">
 
-                    {{-- Edit --}}
-                    <button
-                        type="button"
-                        wire:click="editExpense({{ $expense->id }})"
-                        class="flex h-10 w-10 items-center justify-center rounded-full bg-[#FFEFC2] transition hover:bg-[#FFD95C]">
+                                {{-- Edit --}}
+                                <button
+                                    type="button"
+                                    wire:click="editExpense({{ $expense->id }})"
+                                    class="flex h-10 w-10 items-center justify-center rounded-full bg-[#FFEFC2] transition hover:bg-[#FFD95C]">
 
-                        <i class="fa-solid fa-pen text-[#6A4B00]"></i>
+                                    <i class="fa-solid fa-pen text-[#6A4B00]"></i>
 
-                    </button>
+                                </button>
 
-                    {{-- Delete --}}
-                    <button
-                        type="button"
-                        wire:click="confirmDelete({{ $expense->id }})"
-                        class="flex h-10 w-10 items-center justify-center rounded-full bg-[#FFD8D8] transition hover:bg-[#FFBABA]">
+                                {{-- Delete --}}
+                                <button
+                                    type="button"
+                                    wire:click="confirmDelete({{ $expense->id }})"
+                                    class="flex h-10 w-10 items-center justify-center rounded-full bg-[#FFD8D8] transition hover:bg-[#FFBABA]">
 
-                        <i class="fa-solid fa-trash text-red-600"></i>
+                                    <i class="fa-solid fa-trash text-red-600"></i>
 
-                    </button>
+                                </button>
 
-                </div>
+                            </div>
 
-            </td>
+                        </td>
 
-        </tr>
+                    </tr>
 
-    @empty
+                @empty
 
-        <tr>
+                    <tr>
 
-            <td
-                colspan="5"
-                class="py-14 text-center text-gray-500">
+                        <td
+                            colspan="5"
+                            class="py-14 text-center text-gray-500">
 
-                <div class="flex flex-col items-center">
+                            <div class="flex flex-col items-center">
 
-                    <i class="fa-solid fa-wallet mb-3 text-4xl text-[#E5C85C]"></i>
+                                <i class="fa-solid fa-wallet mb-3 text-4xl text-[#E5C85C]"></i>
 
-                    <p class="text-lg font-semibold text-[#6A4B00]">
+                                <p class="text-lg font-semibold text-[#6A4B00]">
 
-                        No expenses yet
+                                    No expenses yet
 
-                    </p>
+                                </p>
 
-                    <p class="mt-1 text-sm text-gray-500">
+                                <p class="mt-1 text-sm text-gray-500">
 
-                        Start by adding your first expense.
+                                    Start by adding your first expense.
 
-                    </p>
+                                </p>
 
-                </div>
+                            </div>
 
-            </td>
+                        </td>
 
-        </tr>
+                    </tr>
 
-    @endforelse
+                @endforelse
 
-</tbody>
+            </tbody>
 
-</table>
+            </table>
 
-</div>
+            </div>
+        {{-- Pagination --}}
+        @if($expenses->hasPages())
+            <div class="mt-6">
+                {{ $expenses->links() }}
+            </div>
+        @endif
 
-</div>
+    </div>
 
 @include('livewire.expenses.modals.edit-expense')
 @include('livewire.expenses.modals.unsaved-add')

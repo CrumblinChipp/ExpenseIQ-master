@@ -2,21 +2,19 @@
 
 namespace Tests\Feature;
 
-use App\Livewire\Chat;
 use App\Models\Category;
 use App\Models\Expense;
 use App\Models\ExpenseItem;
 use App\Models\User;
+use App\Models\Wallet;
+use App\Models\WalletDeposit;
 use App\Services\AI\ExpenseContextBuilder;
 use Database\Seeders\CategorySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Http;
-use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
-class ExpenseChatTest extends TestCase
+class ExpenseChatInsightsTest extends TestCase
 {
     use RefreshDatabase;
 
@@ -24,35 +22,28 @@ class ExpenseChatTest extends TestCase
     {
         parent::setUp();
 
-        config(['services.gemini.key' => 'test-key']);
-        Cache::flush();
-
         $this->seed(CategorySeeder::class);
     }
 
     private function makeUser(string $email = 'nicoletest@gmail.com'): User
     {
         return User::create([
-            'first_name'     => 'nicole',
-            'last_name'      => 'rafols',
-            'email'          => $email,
-            'password'       => bcrypt('Nicoletest123_'),
-            'is_onboarded'   => true,
+            'first_name'   => 'nicole',
+            'last_name'    => 'rafols',
+            'email'        => $email,
+            'password'     => bcrypt('Nicoletest123_'),
+            'is_onboarded' => true,
         ]);
     }
 
-    /**
-     * Creates one purchase (expense) with its items.
-     *
-     * @param array<int, array{0: string, 1: string, 2: float}> $items  [category name, item description, amount]
-     */
-    private function addPurchase(User $user, string $description, array $items): void
+    /** @param array<int, array{0: string, 1: string, 2: float}> $items [category name, item description, amount] */
+    private function addPurchase(User $user, string $description, array $items, ?string $date = null): void
     {
         $expense = Expense::create([
             'user_id'      => $user->id,
             'description'  => $description,
             'amount'       => collect($items)->sum(fn ($item) => $item[2]),
-            'expense_date' => now()->toDateString(),
+            'expense_date' => $date ?? now()->toDateString(),
         ]);
 
         foreach ($items as [$category, $name, $amount]) {
@@ -65,187 +56,128 @@ class ExpenseChatTest extends TestCase
         }
     }
 
-    /** Builds a response shaped like Gemini's generateContent reply. */
-    private function geminiText(string $text): array
-    {
-        return [
-            'candidates'    => [['content' => ['parts' => [['text' => $text]]]]],
-            'usageMetadata' => ['promptTokenCount' => 100, 'candidatesTokenCount' => 10],
-        ];
-    }
-
     #[Test]
-    public function context_contains_correct_totals_average_and_highest_category(): void
+    public function money_section_has_wallets_income_and_what_is_left(): void
     {
         $user = $this->makeUser();
 
-        // Purchase 1: a receipt with two items in different categories (350)
-        $this->addPurchase($user, 'SM receipt', [
-            ['Food & Drinks', 'Burger', 100],
-            ['Grocery', 'Groceries', 250],
+        Wallet::create(['user_id' => $user->id, 'name' => 'Cash', 'type' => 'cash', 'balance' => 500]);
+        Wallet::create(['user_id' => $user->id, 'name' => 'GCash', 'type' => 'ewallet', 'balance' => 1500]);
+
+        WalletDeposit::create([
+            'user_id' => $user->id, 'wallet_id' => null, 'amount' => 3000,
+            'source' => 'Salary', 'deposited_on' => now()->toDateString(),
         ]);
-        // Purchase 2: a single item (50)
-        $this->addPurchase($user, 'Grab ride', [
-            ['Transportation', 'Grab to work', 50],
+        WalletDeposit::create([
+            'user_id' => $user->id, 'wallet_id' => null, 'amount' => 500,
+            'source' => null, 'deposited_on' => now()->toDateString(),
         ]);
 
-        $context = app(ExpenseContextBuilder::class)->build($user->id);
-        $month   = $context['this_month'];
+        $this->addPurchase($user, 'Grocery run', [['Grocery', 'Rice', 1000]]);
 
-        $this->assertEquals(400.0, $month['total_spent']);
-        $this->assertSame(2, $month['transactions']);
-        $this->assertSame(3, $month['items']);
-        $this->assertEquals(200.0, $month['average_expense']);        // 400 / 2 purchases
-        $this->assertEquals(133.33, $month['average_item_amount']);   // 400 / 3 items
-        $this->assertSame('Grocery', $month['highest_category']);
-        $this->assertCount(6, $month['by_category']); // all seeded categories, even with 0 spent
-        $this->assertSame('Grocery', $month['by_category'][0]['category']);
-        $this->assertEquals(250.0, $month['by_category'][0]['spent']);
+        $money = app(ExpenseContextBuilder::class)->build($user->id)['money'];
 
-        $this->assertSame('SM receipt', $month['largest_purchases'][0]['description']);
-        $this->assertEquals(350.0, $month['largest_purchases'][0]['amount']);
-        $this->assertSame('Groceries', $month['largest_items'][0]['description']);
-
-        $this->assertEquals(400.0, array_values($context['monthly_totals_last_6'])[5]); // current month is last
+        $this->assertEquals(2000.0, $money['money_on_hand']);
+        $this->assertCount(2, $money['wallets']);
+        $this->assertTrue($money['income_recorded']);
+        $this->assertEquals(3500.0, $money['income_this_month']);
+        $this->assertSame('Salary', $money['income_by_source_this_month'][0]['source']);
+        $this->assertSame('Unspecified', $money['income_by_source_this_month'][1]['source']);
+        $this->assertEquals(2500.0, $money['income_minus_spending_this_month']); // 3500 - 1000
+        $this->assertEquals(71.4, $money['saved_percent_of_income_this_month']);
+        $this->assertEquals(3500.0, array_values($money['income_last_6_months'])[5]); // current month is last
     }
 
     #[Test]
-    public function context_never_includes_other_users_data(): void
+    public function income_is_marked_as_not_recorded_when_the_user_never_added_money(): void
+    {
+        $user = $this->makeUser();
+
+        $money = app(ExpenseContextBuilder::class)->build($user->id)['money'];
+
+        $this->assertFalse($money['income_recorded']);
+        $this->assertEquals(0.0, $money['income_this_month']);
+        $this->assertNull($money['saved_percent_of_income_this_month']);
+    }
+
+    #[Test]
+    public function patterns_show_pace_weekdays_trends_and_frequent_items(): void
+    {
+        $user = $this->makeUser();
+
+        $this->addPurchase($user, 'Cafe', [['Food & Drinks', 'Coffee', 100]]);
+        $this->addPurchase($user, 'Cafe again', [['Food & Drinks', 'Coffee', 120]]);
+        $this->addPurchase($user, 'Grab ride', [['Transportation', 'Grab to work', 80]]);
+
+        $patterns = app(ExpenseContextBuilder::class)->build($user->id)['patterns'];
+
+        // This month's pace
+        $this->assertSame(1, $patterns['this_month_pace']['days_with_spending']);
+        $this->assertEquals(300.0, $patterns['this_month_pace']['busiest_day']['amount']);
+        $this->assertEquals(round(300 / now()->day, 2), $patterns['this_month_pace']['average_per_day']);
+
+        // Weekdays: everything was spent today
+        $this->assertSame(now()->format('l'), $patterns['weekday_spending_last_90_days']['highest_day']);
+        $this->assertCount(7, $patterns['weekday_spending_last_90_days']['by_day']);
+
+        // Last 14 days: today is the last entry
+        $days = $patterns['last_14_days'];
+        $this->assertCount(14, $days);
+        $this->assertEquals(300.0, end($days));
+
+        // Category trend: 6 months per category, current month last
+        $trend = $patterns['category_trend_last_6_months'];
+        $this->assertCount(6, $trend['months']);
+        $this->assertSame('Food & Drinks', $trend['categories'][0]['category']);
+        $this->assertEquals(220.0, $trend['categories'][0]['monthly'][5]);
+
+        // Frequent items: coffee was bought twice
+        $coffee = collect($patterns['frequent_items_last_6_months'])->firstWhere('item', 'Coffee');
+        $this->assertSame(2, $coffee['times']);
+        $this->assertEquals(220.0, $coffee['total']);
+    }
+
+    #[Test]
+    public function category_change_compares_this_month_with_last_month(): void
+    {
+        $user = $this->makeUser();
+
+        $this->addPurchase($user, 'Lunch', [['Food & Drinks', 'Lunch', 300]]);
+        $this->addPurchase(
+            $user,
+            'Lunch last month',
+            [['Food & Drinks', 'Lunch', 200]],
+            now()->startOfMonth()->subMonthNoOverflow()->toDateString()
+        );
+
+        $change = app(ExpenseContextBuilder::class)->build($user->id)['patterns']['category_change_vs_last_month'];
+
+        $food = collect($change)->firstWhere('category', 'Food & Drinks');
+
+        $this->assertEquals(300.0, $food['this_month']);
+        $this->assertEquals(200.0, $food['last_month']);
+        $this->assertEquals(50.0, $food['change_percent']);
+    }
+
+    #[Test]
+    public function money_and_patterns_never_include_other_users_data(): void
     {
         $user  = $this->makeUser();
         $other = $this->makeUser('other@gmail.com');
 
-        $this->addPurchase($user, 'Supermarket', [['Grocery', 'Rice', 500]]);
-        $this->addPurchase($other, 'SECRET-PURCHASE', [['Grocery', 'SECRET-ITEM', 9999]]);
+        Wallet::create(['user_id' => $other->id, 'name' => 'SECRET-WALLET', 'type' => 'bank', 'balance' => 99999]);
+        WalletDeposit::create([
+            'user_id' => $other->id, 'wallet_id' => null, 'amount' => 88888,
+            'source' => 'SECRET-SOURCE', 'deposited_on' => now()->toDateString(),
+        ]);
+        $this->addPurchase($other, 'SECRET-PURCHASE', [['Grocery', 'SECRET-ITEM', 7777]]);
 
         $context = app(ExpenseContextBuilder::class)->build($user->id);
+        $json    = json_encode($context);
 
-        $this->assertEquals(500.0, $context['this_month']['total_spent']);
-        $this->assertStringNotContainsString('SECRET', json_encode($context));
-    }
-
-    #[Test]
-    public function chat_sends_the_users_data_and_shows_the_reply(): void
-    {
-        $user  = $this->makeUser();
-        $other = $this->makeUser('other@gmail.com');
-
-        $this->addPurchase($user, 'Monthly Rent', [['Housing', 'Rent', 8000]]);
-        $this->addPurchase($other, 'SECRET-PURCHASE', [['Housing', 'SECRET-ITEM', 9999]]);
-
-        Http::fake([
-            'generativelanguage.googleapis.com/*' => Http::response(
-                $this->geminiText('Your highest category is Housing.')
-            ),
-        ]);
-
-        $this->actingAs($user);
-
-        Livewire::test(Chat::class)
-            ->set('input', 'Which category is highest?')
-            ->call('send')
-            ->assertSee('Which category is highest?')
-            ->assertSee('Your highest category is Housing.')
-            ->assertSet('input', '');
-
-        Http::assertSentCount(1);
-        Http::assertSent(function ($request) {
-            $system = $request['systemInstruction']['parts'][0]['text'];
-
-            return str_contains($system, 'highest_category')
-                && str_contains($system, 'Monthly Rent')
-                && ! str_contains($system, 'SECRET');
-        });
-    }
-
-    #[Test]
-    public function chat_shows_a_friendly_error_when_the_quota_is_reached(): void
-    {
-        $user = $this->makeUser();
-
-        Http::fake([
-            'generativelanguage.googleapis.com/*' => Http::response(['error' => ['message' => 'quota exceeded']], 429),
-        ]);
-
-        $this->actingAs($user);
-
-        Livewire::test(Chat::class)
-            ->set('input', 'What is my average expense?')
-            ->call('send')
-            ->assertSee('busy')
-            ->assertSet('input', 'What is my average expense?') // restored so the user can retry
-            ->assertSet('messages', []);
-    }
-
-    #[Test]
-    public function chat_rejects_an_empty_message_without_calling_the_ai(): void
-    {
-        $user = $this->makeUser();
-
-        Http::fake();
-        $this->actingAs($user);
-
-        Livewire::test(Chat::class)
-            ->set('input', '')
-            ->call('send')
-            ->assertHasErrors(['input' => 'required']);
-
-        Http::assertNothingSent();
-    }
-
-    #[Test]
-    public function conversation_follows_the_user_to_other_pages(): void
-    {
-        $user = $this->makeUser();
-
-        Http::fake([
-            'generativelanguage.googleapis.com/*' => Http::response(
-                $this->geminiText('Your highest category is Housing.')
-            ),
-        ]);
-
-        $this->actingAs($user);
-
-        Livewire::test(Chat::class)
-            ->set('input', 'Which category is highest?')
-            ->call('send');
-
-        // A new page load creates a new component instance, which must restore the conversation.
-        Livewire::test(Chat::class)
-            ->assertSee('Which category is highest?')
-            ->assertSee('Your highest category is Housing.');
-    }
-
-    #[Test]
-    public function clearing_the_chat_also_clears_the_saved_conversation(): void
-    {
-        $user = $this->makeUser();
-
-        Http::fake([
-            'generativelanguage.googleapis.com/*' => Http::response($this->geminiText('Hello!')),
-        ]);
-
-        $this->actingAs($user);
-
-        Livewire::test(Chat::class)
-            ->set('input', 'Hi')
-            ->call('send')
-            ->call('clearChat')
-            ->assertSet('messages', []);
-
-        Livewire::test(Chat::class)->assertSet('messages', []);
-    }
-
-    #[Test]
-    public function guest_cannot_send_messages(): void
-    {
-        Http::fake();
-
-        Livewire::test(Chat::class)
-            ->set('input', 'Hello')
-            ->call('send')
-            ->assertForbidden();
-
-        Http::assertNothingSent();
+        $this->assertStringNotContainsString('SECRET', $json);
+        $this->assertEquals(0.0, $context['money']['money_on_hand']);
+        $this->assertEquals(0.0, $context['money']['income_this_month']);
+        $this->assertEquals(0.0, $context['this_month']['total_spent']);
     }
 }

@@ -1,5 +1,6 @@
 <div
     x-data="addMoneyKeypad(@js(config('wallets.sources')))"
+    data-tour="wallets"
     class="rounded-[28px] border-2 border-[#F3C400] bg-white p-6">
 
     {{-- Header --}}

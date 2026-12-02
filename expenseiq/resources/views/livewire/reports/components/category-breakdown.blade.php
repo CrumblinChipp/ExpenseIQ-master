@@ -31,9 +31,15 @@
 
     @if($categoryCount === 0)
 
-        <div class="flex h-52 items-center justify-center rounded-2xl bg-[#FFFDF5]">
+        <div class="flex h-52 items-center justify-center rounded-2xl bg-[#FFFDF5] px-6 text-center">
             <p class="text-gray-400">
-                No spending recorded in {{ $year }}. Add an expense to see it here.
+                @if($selectedCount === 0)
+                    No categories selected. Tick at least one category in the filter above.
+                @elseif(! $allSelected)
+                    No spending recorded in {{ $year }} for the selected categories.
+                @else
+                    No spending recorded in {{ $year }}. Add an expense to see it here.
+                @endif
             </p>
         </div>
 

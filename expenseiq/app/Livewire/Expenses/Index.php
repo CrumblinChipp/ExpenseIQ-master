@@ -16,10 +16,13 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use App\Models\Wallet;
 use App\Services\WalletService;
+use Livewire\WithPagination;
 
 class Index extends Component
 {
 
+    use WithPagination;
+    private const PER_PAGE = 10;    
     // Expense header (one purchase / receipt)
 
     public $description = '';   // title of the whole purchase, e.g. "SM Supermarket"
@@ -442,6 +445,8 @@ class Index extends Component
         });
 
         $this->dispatch('expense-saved');
+        $this->resetPage();
+        $this->dispatch('expense-saved');
     }
 
 
@@ -608,18 +613,24 @@ class Index extends Component
 
     public function render()
     {
+        $base = Expense::with('items.category')
+            ->where('user_id', Auth::id())
+            ->latest()
+            ->latest('id'); // tie-breaker so rows never repeat or skip between pages
+
+        $expenses = (clone $base)->paginate(self::PER_PAGE);
+
+        // Deleted the last expense on the last page? Step back instead of showing an empty page.
+        if ($expenses->isEmpty() && $expenses->currentPage() > 1) {
+            $this->setPage($expenses->lastPage());
+            $expenses = (clone $base)->paginate(self::PER_PAGE);
+        }
+
         return view('livewire.expenses.index', [
-            'expenses' => Expense::with('items.category')
-                ->where('user_id', Auth::id())
-                ->latest()
-                ->get(),
-
+            'expenses'   => $expenses,
             'categories' => $this->allCategories(),
-
-            'total' => $this->itemsTotal(),
-
-            'wallets' => Wallet::where('user_id', Auth::id())->orderBy('id')->get(),
-            
+            'total'      => $this->itemsTotal(),
+            'wallets'    => Wallet::where('user_id', Auth::id())->orderBy('id')->get(),
         ])->layout('layouts.app');
     }
 }

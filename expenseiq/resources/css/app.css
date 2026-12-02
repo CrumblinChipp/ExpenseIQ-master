@@ -9,6 +9,7 @@
 @source "../../storage/framework/views/*.php";
 @source "../**/*.blade.php";
 @source "../**/*.js";
+@source "../../vendor/livewire/livewire/src/Features/SupportPagination/views/*.blade.php";
 
 * {
     font-family: "Poppins", sans-serif;

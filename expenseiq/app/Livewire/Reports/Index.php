@@ -9,9 +9,11 @@ use Livewire\Component;
 
 class Index extends Component
 {
-    // Year shown in the calendar and the category / month chart.
-    // (The trend charts always show the most recent 30 days and 12 weeks.)
     public $year;
+
+    // Category ids ticked in the filter (strings, because that is what checkboxes send).
+    // Everything ticked = "All categories".
+    public array $selectedCategories = [];
 
     // Export Modal
     public bool $showExportModal = false;
@@ -24,6 +26,33 @@ class Index extends Component
     public function mount()
     {
         $this->year = now()->year;
+        $this->selectedCategories = $this->visibleCategoryIds();
+    }
+
+    // =========================
+    // Category filter
+    // =========================
+
+    protected function visibleCategoryIds(): array
+    {
+        return Category::visibleTo(Auth::id())
+            ->pluck('id')
+            ->map(fn ($id) => (string) $id)
+            ->all();
+    }
+
+    /** The ids come from the browser, so only keep categories this user may really see. */
+    protected function validSelection(array $visible): array
+    {
+        return array_values(array_intersect($visible, array_map('strval', $this->selectedCategories)));
+    }
+
+    /** "All categories" checkbox: everything ticked -> untick all, otherwise tick all. */
+    public function toggleAllCategories(): void
+    {
+        $all = $this->visibleCategoryIds();
+
+        $this->selectedCategories = count($this->validSelection($all)) === count($all) ? [] : $all;
     }
 
     // =========================
@@ -45,8 +74,6 @@ class Index extends Component
         $this->showExportModal = false;
     }
 
-    // =========================
-
     public function downloadReport()
     {
         $route = $this->exportFormat === 'pdf'
@@ -65,7 +92,6 @@ class Index extends Component
         $service = app(ReportService::class);
         $years = $service->availableYears(Auth::id());
 
-        // The year comes from the browser, so only accept a year that is in the list.
         $year = (int) $this->year;
 
         if (! in_array($year, $years, true)) {
@@ -74,11 +100,25 @@ class Index extends Component
 
         $this->year = $year;
 
+        $categories = Category::visibleTo(Auth::id())->orderBy('category_name')->get();
+
+        $visible     = $categories->pluck('id')->map(fn ($id) => (string) $id)->all();
+        $selected    = $this->validSelection($visible);
+        $allSelected = count($selected) === count($visible);
+
         return view('livewire.reports.index', [
             'year' => $year,
             'years' => $years,
-            'overview' => $service->getRecordsOverview(Auth::id(), $year),
-            'categories' => Category::visibleTo(Auth::id())->orderBy('category_name')->get(),
+            'overview' => $service->getRecordsOverview(
+                Auth::id(),
+                $year,
+                $allSelected ? null : array_map('intval', $selected)
+            ),
+            'categories' => $categories,
+            'allSelected' => $allSelected,
+            'selectedCount' => count($selected),
+            // Changes whenever the filter changes, so the charts are rebuilt (see the view).
+            'filterKey' => $allSelected ? 'all' : md5(implode(',', $selected)),
         ])->layout('layouts.app');
     }
 }

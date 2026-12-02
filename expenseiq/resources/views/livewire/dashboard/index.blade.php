@@ -22,7 +22,10 @@
 
         </div>
 
-        <livewire:dashboard.quick-expense />
+        <div class="flex items-center gap-3">
+            <livewire:dashboard.quick-expense />
+            <x-tour-button />
+        </div>
 
     </div>
 
@@ -35,8 +38,7 @@
             <div class="grid grid-cols-1 gap-6 md:grid-cols-3">
 
                 {{-- Transactions today --}}
-                <div class="rounded-[28px] border-2 border-[#F3C400] bg-white p-6">
-
+                <div class="rounded-[28px] border-2 border-[#F3C400] bg-white p-6" data-tour="today-card">
                     <p class="font-semibold text-[#7B6100]">
                         Transactions today
                     </p>
@@ -52,7 +54,7 @@
                 </div>
 
                 {{-- Money on hand --}}
-                <div class="rounded-[28px] border-2 border-[#F3C400] bg-white p-6">
+                <div class="rounded-[28px] border-2 border-[#F3C400] bg-white p-6" data-tour="money-card">
 
                     <p class="font-semibold text-[#7B6100]">
                         Money on hand
@@ -73,7 +75,7 @@
                 </div>
 
                 {{-- Spent this month --}}
-                <div class="rounded-[28px] border-2 border-[#F3C400] bg-white p-6">
+                <div class="rounded-[28px] border-2 border-[#F3C400] bg-white p-6" data-tour="month-card">
 
                     <p class="font-semibold text-[#7B6100]">
                         Spent this month
@@ -118,7 +120,7 @@
             </div>
 
             {{-- Today's transactions --}}
-            <div class="rounded-[28px] border-2 border-[#F3C400] bg-white p-6">
+            <div class="rounded-[28px] border-2 border-[#F3C400] bg-white p-6" data-tour="today-table">
 
                 <div class="mb-4 flex items-center justify-between">
 
@@ -237,7 +239,7 @@
         <div class="col-span-12 space-y-6 xl:col-span-4">
 
             {{-- Expense breakdown --}}
-            <div class="rounded-[28px] border-2 border-[#F3C400] bg-white p-6">
+            <div class="rounded-[28px] border-2 border-[#F3C400] bg-white p-6" data-tour="breakdown">
 
                 <div class="flex items-center justify-between">
 

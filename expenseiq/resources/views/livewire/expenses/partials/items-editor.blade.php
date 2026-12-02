@@ -1,7 +1,4 @@
-{{-- resources/views/livewire/expenses/partials/items-editor.blade.php --}}
-{{-- Shared by the "Add" form and the "Edit" modal. Uses $items, $categories and $total from the component. --}}
-
-<div>
+<div data-tour="expense-items">
 
     <div class="mb-3 flex items-center justify-between">
 

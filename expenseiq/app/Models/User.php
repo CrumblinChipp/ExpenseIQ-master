@@ -12,23 +12,28 @@ class User extends Authenticatable
 {
     use HasFactory, Notifiable;
 
-    protected $fillable = [
-        'first_name',
-        'last_name',
-        'nickname',
-        'email',
-        'password',
-        'is_onboarded',
-    ];
+        protected $fillable = [
+            'first_name',
+            'last_name',
+            'nickname',
+            'age',
+            'occupation',
+            'income_sources',
+            'email',
+            'password',
+            'is_onboarded',
+        ];
+
+        protected $casts = [
+            'email_verified_at' => 'datetime',
+            'password' => 'hashed',
+            'income_sources' => 'array',
+            'tours_seen' => 'array',
+        ];
 
     protected $hidden = [
         'password',
         'remember_token',
-    ];
-
-    protected $casts = [
-        'email_verified_at' => 'datetime',
-        'password' => 'hashed',
     ];
 
     public function expenses()

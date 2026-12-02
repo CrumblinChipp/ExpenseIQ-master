@@ -12,6 +12,7 @@ import './category-combobox';
 import './records-charts';
 import './quick-expense';
 import './add-money';
+import './page-tour';
 
 window.Chart = Chart;
 
