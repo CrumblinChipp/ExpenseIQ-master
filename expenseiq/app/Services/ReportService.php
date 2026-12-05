@@ -55,12 +55,13 @@ class ReportService
 
     public function getRecordsOverview(int $userId, int $year, ?array $categoryIds = null): array
     {
-        $today = now()->startOfDay();
+        $today  = now()->startOfDay();
+        $styles = $this->categoryStyles($userId);
 
         return [
             'calendar'  => $this->spendingCalendar($userId, $year, $today, $categoryIds),
-            'trends'    => $this->trends($userId, $today, $categoryIds),
-            'breakdown' => $this->categoryBreakdown($userId, $year, $categoryIds),
+            'trends'    => $this->trends($userId, $today, $styles, $categoryIds),
+            'breakdown' => $this->categoryBreakdown($userId, $year, $styles, $categoryIds),
         ];
     }
 
@@ -86,6 +87,84 @@ class ReportService
         return array_map(fn ($v) => round($v, 2), $totals);
     }
 
+    /**
+     * Name + chart colour of every category the user can see.
+     * The colour comes from the category's position in the list, so a category has
+     * the same colour in every chart and every year.
+     *
+     * @return array<int, array{name: string, color: string}>
+     */
+    private function categoryStyles(int $userId): array
+    {
+        $styles = [];
+
+        foreach (Category::visibleTo($userId)->orderBy('id')->get(['id', 'category_name'])->values() as $i => $category) {
+            $styles[$category->id] = [
+                'name'  => $category->category_name,
+                'color' => self::PALETTE[$i % count(self::PALETTE)],
+            ];
+        }
+
+        return $styles;
+    }
+
+    /**
+     * Total spent per category per day: [categoryId => ['2026-11-19' => 350.0, ...], ...]
+     */
+    private function dailyTotalsByCategory(int $userId, Carbon $from, Carbon $to, ?array $categoryIds = null): array
+    {
+        $totals = [];
+
+        $this->itemsQuery($userId, 'all', $categoryIds)
+            ->whereDate('expenses.expense_date', '>=', $from->toDateString())
+            ->whereDate('expenses.expense_date', '<=', $to->toDateString())
+            ->selectRaw('expense_items.category_id as category_id, expenses.expense_date as day, SUM(expense_items.amount) as total')
+            ->groupBy('expense_items.category_id', 'expenses.expense_date')
+            ->get()
+            ->each(function ($row) use (&$totals) {
+                $key = Carbon::parse($row->day)->toDateString();
+
+                $totals[$row->category_id][$key] = ($totals[$row->category_id][$key] ?? 0) + (float) $row->total;
+            });
+
+        return $totals;
+    }
+
+    /**
+     * One line per category for a line chart, biggest category first.
+     * $periods has one entry per point on the chart: the list of dates it covers
+     * (one date for the daily chart, seven for a weekly point).
+     */
+    private function categoryLines(array $perCategoryDay, array $styles, array $periods): array
+    {
+        $lines = [];
+
+        foreach ($perCategoryDay as $categoryId => $days) {
+            $data = array_map(
+                fn ($keys) => round(array_sum(array_map(fn ($key) => $days[$key] ?? 0.0, $keys)), 2),
+                $periods
+            );
+
+            $total = round(array_sum($data), 2);
+
+            if ($total <= 0) {
+                continue;
+            }
+
+            $lines[] = [
+                'id'    => (int) $categoryId,
+                'name'  => $styles[$categoryId]['name'] ?? 'Uncategorized',
+                'color' => $styles[$categoryId]['color'] ?? self::PALETTE[0],
+                'total' => $total,
+                'data'  => $data,
+            ];
+        }
+
+        usort($lines, fn ($a, $b) => $b['total'] <=> $a['total']);
+
+        return $lines;
+    }
+
     // ---------------------------------------------------------------- calendar
 
     /**
@@ -106,16 +185,28 @@ class ReportService
             ? array_map(fn ($p) => $positive[(int) floor(($count - 1) * $p)], [0.25, 0.5, 0.75])
             : [0, 0, 0];
 
-        $weeks = [];
-        $days  = array_fill(0, $start->dayOfWeek, null); // blank cells before Jan 1
-        $month = '';
+        $weeks     = [];
+        $days      = array_fill(0, $start->dayOfWeek, null); // blank cells before Jan 1
+        $weekStart = null; // first real date of the week being built
+        $prevMonth = null; // month of the previous week's first real date
+
+        // Closes the week being built. The month label goes on the first week whose first real
+        // day is in a new month, so the label sits over a column that is mostly that month.
+        $closeWeek = function () use (&$weeks, &$days, &$weekStart, &$prevMonth) {
+            $weeks[] = [
+                'month' => $weekStart->month !== $prevMonth ? $weekStart->format('M') : '',
+                'days'  => array_pad($days, 7, null),
+            ];
+
+            $prevMonth = $weekStart->month;
+            $days      = [];
+            $weekStart = null;
+        };
 
         for ($d = $start->copy(); $d->lte($end); $d->addDay()) {
-            $amount = $perDay[$d->toDateString()] ?? 0.0;
+            $weekStart ??= $d->copy();
 
-            if ($d->day === 1) {
-                $month = $d->format('M'); // month label goes above the week that contains the 1st
-            }
+            $amount = $perDay[$d->toDateString()] ?? 0.0;
 
             $days[] = [
                 'label'  => $d->format('D, M j, Y'),
@@ -125,14 +216,12 @@ class ReportService
             ];
 
             if (count($days) === 7) {
-                $weeks[] = ['month' => $month, 'days' => $days];
-                $days    = [];
-                $month   = '';
+                $closeWeek();
             }
         }
 
         if ($days !== []) {
-            $weeks[] = ['month' => $month, 'days' => array_pad($days, 7, null)];
+            $closeWeek();
         }
 
         $busiest = null;
@@ -174,46 +263,52 @@ class ReportService
      * Daily = the last 30 days. Weekly = the last 12 rolling weeks of 7 days,
      * the newest week ending today.
      */
-    private function trends(int $userId, Carbon $today, ?array $categoryIds = null): array
+    private function trends(int $userId, Carbon $today, array $styles, ?array $categoryIds = null): array
     {
-        $from   = $today->copy()->subDays(83);
-        $perDay = $this->dailyTotals($userId, $from, $today, $categoryIds); 
+        $from        = $today->copy()->subDays(83);
+        $perDay      = $this->dailyTotals($userId, $from, $today, $categoryIds);
+        $perCategory = $this->dailyTotalsByCategory($userId, $from, $today, $categoryIds);
 
         // Daily
-        $labels = $titles = $data = [];
+        $labels = $titles = $data = $periods = [];
 
         for ($i = 29; $i >= 0; $i--) {
-            $day      = $today->copy()->subDays($i);
-            $labels[] = $day->format('M j');
-            $titles[] = $day->format('D, M j, Y');
-            $data[]   = $perDay[$day->toDateString()] ?? 0.0;
+            $day       = $today->copy()->subDays($i);
+            $labels[]  = $day->format('M j');
+            $titles[]  = $day->format('D, M j, Y');
+            $data[]    = $perDay[$day->toDateString()] ?? 0.0;
+            $periods[] = [$day->toDateString()];
         }
 
-        $daily = $this->series($labels, $titles, $data);
+        $daily = $this->series($labels, $titles, $data, $this->categoryLines($perCategory, $styles, $periods));
 
         // Weekly
-        $labels = $titles = $data = [];
+        $labels = $titles = $data = $periods = [];
 
         for ($w = 0; $w < 12; $w++) {
             $weekStart = $from->copy()->addDays($w * 7);
+            $keys      = [];
             $sum       = 0.0;
 
             for ($i = 0; $i < 7; $i++) {
-                $sum += $perDay[$weekStart->copy()->addDays($i)->toDateString()] ?? 0.0;
+                $key    = $weekStart->copy()->addDays($i)->toDateString();
+                $keys[] = $key;
+                $sum   += $perDay[$key] ?? 0.0;
             }
 
-            $labels[] = $weekStart->format('M j');
-            $titles[] = $weekStart->format('M j') . ' – ' . $weekStart->copy()->addDays(6)->format('M j, Y');
-            $data[]   = round($sum, 2);
+            $labels[]  = $weekStart->format('M j');
+            $titles[]  = $weekStart->format('M j') . ' – ' . $weekStart->copy()->addDays(6)->format('M j, Y');
+            $data[]    = round($sum, 2);
+            $periods[] = $keys;
         }
 
-        $weekly = $this->series($labels, $titles, $data);
+        $weekly = $this->series($labels, $titles, $data, $this->categoryLines($perCategory, $styles, $periods));
 
         return ['daily' => $daily, 'weekly' => $weekly];
     }
 
     /** Chart data plus the quick numbers shown above it. Lowest ignores periods with no spending. */
-    private function series(array $labels, array $titles, array $data): array
+    private function series(array $labels, array $titles, array $data, array $categories = []): array
     {
         $total = round(array_sum($data), 2);
         $spent = array_filter($data, fn ($v) => $v > 0);
@@ -222,12 +317,13 @@ class ReportService
         $lowest  = $spent ? min($spent) : 0.0;
 
         return [
-            'labels'  => $labels,
-            'titles'  => $titles,
-            'data'    => $data,
-            'total'   => $total,
-            'average' => count($data) ? round($total / count($data), 2) : 0.0,
-            'highest' => [
+            'labels'     => $labels,
+            'titles'     => $titles,
+            'data'       => $data,        // combined total: still feeds the summary tiles
+            'categories' => $categories,  // one line per category: feeds the chart
+            'total'      => $total,
+            'average'    => count($data) ? round($total / count($data), 2) : 0.0,
+            'highest'    => [
                 'amount' => $highest,
                 'label'  => $spent ? $titles[array_search($highest, $data)] : '—',
             ],
@@ -244,9 +340,9 @@ class ReportService
      * For the chosen year: every category that has spending, with its year total and its 12 monthly amounts.
      * Sorted biggest first, which is also the order the stacks are drawn in.
      */
-    private function categoryBreakdown(int $userId, int $year, ?array $categoryIds = null): array
+    private function categoryBreakdown(int $userId, int $year, array $styles, ?array $categoryIds = null): array
     {
-        $rows = $this->itemsQuery($userId, 'all', $categoryIds) 
+        $rows = $this->itemsQuery($userId, 'all', $categoryIds)
             ->whereYear('expenses.expense_date', $year)
             ->get([
                 'expenses.expense_date as expense_date',
@@ -263,15 +359,13 @@ class ReportService
             $byCategory[$row->category_id][$month] += (float) $row->amount;
         }
 
-        $all      = Category::visibleTo($userId)->orderBy('id')->get(['id', 'category_name']);
-        $names    = $all->pluck('category_name', 'id')->all();
-        $position = $all->pluck('id')->flip()->all();
+        // (the $all / $names / $position lines are gone)
 
         $categories = collect($byCategory)
             ->map(fn ($months, $id) => [
                 'id'     => (int) $id,
-                'name'   => $names[$id] ?? 'Uncategorized',
-                'color'  => self::PALETTE[($position[$id] ?? 0) % count(self::PALETTE)],
+                'name'   => $styles[$id]['name'] ?? 'Uncategorized',
+                'color'  => $styles[$id]['color'] ?? self::PALETTE[0],
                 'total'  => round(array_sum($months), 2),
                 'months' => array_map(fn ($v) => round($v, 2), array_values($months)),
             ])

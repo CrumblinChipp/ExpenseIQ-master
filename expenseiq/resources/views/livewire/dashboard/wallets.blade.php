@@ -1,6 +1,5 @@
 <div
     x-data="addMoneyKeypad(@js(config('wallets.sources')))"
-    data-tour="wallets"
     class="rounded-[28px] border-2 border-[#F3C400] bg-white p-6">
 
     {{-- Header --}}
@@ -346,7 +345,7 @@
 
                 <button
                     type="button"
-                    x-on:click="save()"
+                    x-on:click="submitDeposit()"
                     x-bind:disabled="busy"
                     class="rounded-2xl bg-[#F5C000] px-6 py-3 font-semibold text-[#4D3900] transition hover:bg-yellow-400 disabled:cursor-not-allowed disabled:opacity-50">
 

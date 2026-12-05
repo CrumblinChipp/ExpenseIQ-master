@@ -22,35 +22,53 @@ const pesoWhole = (n) => '₱' + Math.round(Number(n)).toLocaleString('en-PH');
 const axisPeso = (value) => '₱' + compact.format(value);
 
 function lineChart(canvas, series) {
+    // One line per category. With no spending there are no category lines,
+    // so fall back to one flat line for the total.
+    const lines =
+        series.categories && series.categories.length
+            ? series.categories
+            : [{ name: 'Spent', color: LINE, data: series.data }];
+
+    const many = lines.length > 1;
+
     return new Chart(canvas, {
         type: 'line',
         data: {
             labels: series.labels,
-            datasets: [
-                {
-                    label: 'Spent',
-                    data: series.data,
-                    borderColor: LINE,
-                    backgroundColor: 'rgba(243, 196, 0, 0.15)',
-                    fill: true,
-                    tension: 0.35,
-                    borderWidth: 3,
-                    pointRadius: series.data.length > 20 ? 2 : 4,
-                    pointHoverRadius: 6,
-                    pointBackgroundColor: LINE,
-                },
-            ],
+            datasets: lines.map((line) => ({
+                label: line.name,
+                data: line.data,
+                borderColor: line.color,
+                backgroundColor: line.color,
+                fill: false,
+                tension: 0.35,
+                borderWidth: 2.5,
+                pointRadius: series.data.length > 20 ? 2 : 4,
+                pointHoverRadius: 6,
+                pointBackgroundColor: line.color,
+            })),
         },
         options: {
             responsive: true,
             maintainAspectRatio: false,
             interaction: { mode: 'index', intersect: false },
             plugins: {
-                legend: { display: false },
+                // Click a legend item to hide / show that category's line.
+                legend: {
+                    display: many,
+                    position: 'bottom',
+                    labels: { usePointStyle: true, pointStyle: 'circle', boxWidth: 8, boxHeight: 8, padding: 14 },
+                },
                 tooltip: {
+                    itemSort: (a, b) => b.parsed.y - a.parsed.y, // biggest first
+                    filter: (item) => !many || item.parsed.y > 0, // skip categories with nothing that day
                     callbacks: {
                         title: (items) => series.titles[items[0].dataIndex],
-                        label: (item) => peso(item.parsed.y),
+                        label: (item) => (many ? ` ${item.dataset.label}: ${peso(item.parsed.y)}` : peso(item.parsed.y)),
+                        footer: (items) =>
+                            many && items.length
+                                ? 'Total: ' + peso(items.reduce((sum, i) => sum + i.parsed.y, 0))
+                                : '',
                     },
                 },
             },

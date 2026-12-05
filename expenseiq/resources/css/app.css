@@ -17,4 +17,14 @@
 
 @theme {
     --font-sans: "Poppins", ui-sans-serif, system-ui, sans-serif;
+
+    /* Default (yellow). Signed-in users override these through <x-theme-style />. */
+    --color-brand-50: #FFFDF5;  --color-brand-100: #FFF6DA; --color-brand-200: #FFF2C7;
+    --color-brand-300: #F6E7AF; --color-brand-400: #FDE68A; --color-brand-500: #F5C000;
+    --color-brand-600: #E6B400; --color-brand-700: #B88900; --color-brand-800: #7A5A00;
+    --color-brand-900: #5D4300; --color-brand-950: #4D3900; --color-brand-muted: #B3A477;
+
+    --color-accent-50: #FDF2F8;  --color-accent-100: #FCE8EC; --color-accent-200: #F7CDDB;
+    --color-accent-300: #F7B6D2; --color-accent-400: #F4719B; --color-accent-500: #E8588C;
+    --color-accent-600: #D6336C; --color-accent-700: #B10F4A;
 }

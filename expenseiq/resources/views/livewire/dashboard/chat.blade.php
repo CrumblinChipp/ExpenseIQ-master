@@ -175,6 +175,7 @@
         type="button"
         @click="open = ! open"
         title="Ask ExpenseIQ"
+        data-tour="chat"
         class="flex h-16 w-16 items-center justify-center rounded-full bg-[#F5C000] text-[#4D3900] shadow-lg transition hover:scale-105 hover:bg-yellow-400">
 
         <i x-show="!open" class="fa-solid fa-comment-dots text-2xl"></i>

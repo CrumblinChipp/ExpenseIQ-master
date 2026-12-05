@@ -1,13 +1,9 @@
-// "Add money" keypad for a wallet. The keypad runs in the browser;
-// the only server call is $wire.addMoney(), which validates again and records the deposit.
-// (Alpine's $wire here is the Wallets Livewire component.)
-
 document.addEventListener('alpine:init', () => {
     window.Alpine.data('addMoneyKeypad', (suggestions = []) => ({
         open: false,
         walletId: null,
         walletName: '',
-        balance: 0, // the wallet's balance when the keypad was opened
+        walletBalance: 0, // the wallet's balance when the keypad was opened
         amount: '', // text, so "12." and "0.50" can be typed naturally
         source: '',
         suggestions,
@@ -25,7 +21,7 @@ document.addEventListener('alpine:init', () => {
         },
 
         get newBalance() {
-            const total = this.balance + (parseFloat(this.amount) || 0);
+            const total = this.walletBalance + (parseFloat(this.amount) || 0);
 
             return total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         },
@@ -35,7 +31,7 @@ document.addEventListener('alpine:init', () => {
         openModal(walletId, walletName, balance) {
             this.walletId = walletId;
             this.walletName = walletName;
-            this.balance = Number(balance) || 0;
+            this.walletBalance = Number(balance) || 0;
             this.amount = '';
             this.source = '';
             this.error = '';
@@ -78,7 +74,7 @@ document.addEventListener('alpine:init', () => {
             if (e.target.matches('input, textarea, select')) {
                 if (e.key === 'Enter') {
                     e.preventDefault();
-                    this.save();
+                    this.submitDeposit();
                 } else if (e.key === 'Escape') {
                     this.close();
                 }
@@ -97,7 +93,7 @@ document.addEventListener('alpine:init', () => {
                 this.press('back');
             } else if (e.key === 'Enter') {
                 e.preventDefault();
-                this.save();
+                this.submitDeposit();
             } else if (e.key === 'Escape') {
                 this.close();
             }
@@ -111,7 +107,7 @@ document.addEventListener('alpine:init', () => {
 
         // ------------------------------------------------------------ saving
 
-        async save() {
+        async submitDeposit() {
             if (this.busy) return;
 
             if (!(parseFloat(this.amount) > 0)) {

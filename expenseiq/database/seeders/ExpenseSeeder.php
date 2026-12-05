@@ -97,9 +97,20 @@ class ExpenseSeeder extends Seeder
         'Groceries - supermarket', 'Groceries - market and pantry', 'Groceries - household restock',
     ];
 
-    private const CATEGORY_NAMES = [
-        'Transportation', 'Food', 'Groceries', 'Health', 'Housing', 'Snacks', 'Entertainment',
+    private const CATEGORY_MAP = [
+        'Transportation' => ['Transportation', 'Transport'],
+        'Food'           => ['Food & Drinks', 'Food'],
+        'Groceries'      => ['Grocery', 'Groceries'],
+        'Health'         => ['Health'],
+        'Housing'        => ['Housing'],
+        'Snacks'         => ['Food & Drinks', 'Snacks'], // the app treats "Snack" as a Food & Drinks context
+        'Entertainment'  => ['Entertainment'],
     ];
+
+    private const LEGACY_CATEGORY_NAMES = ['Food', 'Groceries', 'Snacks'];
+
+    private const CLEAN_OLD_DUPLICATES = true;
+
 
     /* ------------------------------------------------------------------ */
 
@@ -115,6 +126,10 @@ class ExpenseSeeder extends Seeder
 
             $this->wipePreviousSeed($user);
 
+            if (self::CLEAN_OLD_DUPLICATES) {
+                $removed = $this->removeDuplicateCategories($user);
+                $this->command?->info("Removed {$removed} unused duplicate categories.");
+            }
             $categories = $this->resolveCategories($user);
             $expenses   = $this->buildExpenses($start, $end);
             $deposits   = $this->buildDeposits($start, $end);
@@ -233,16 +248,62 @@ class ExpenseSeeder extends Seeder
 
     private function resolveCategories(User $user): array
     {
-        $categories = [];
+        // Shared categories first, so the app's own list wins over a user copy of the same name.
+        $visible = Category::visibleTo($user->id)->get()
+            ->sortBy(fn ($c) => $c->user_id === null ? 0 : 1)
+            ->values();
 
-        foreach (self::CATEGORY_NAMES as $name) {
-            $categories[$name] = Category::firstOrCreate([
-                'user_id'       => $user->id,
-                'category_name' => $name,
-            ]);
+        $resolved = [];
+
+        foreach (self::CATEGORY_MAP as $key => $candidates) {
+            $found = null;
+
+            foreach ($candidates as $candidate) {
+                $found = $visible->first(
+                    fn ($c) => mb_strtolower($c->category_name) === mb_strtolower($candidate)
+                );
+
+                if ($found) {
+                    break;
+                }
+            }
+
+            // Only create one when nothing visible to the user matches.
+            if (! $found) {
+                $found = Category::create([
+                    'user_id'       => $user->id,
+                    'category_name' => $candidates[0],
+                ]);
+
+                $visible->push($found);
+            }
+
+            $resolved[$key] = $found;
         }
 
-        return $categories;
+        return $resolved;
+    }
+
+    /** Removes unused user categories that duplicate a shared one. Returns how many were deleted. */
+    private function removeDuplicateCategories(User $user): int
+    {
+        $names = Category::whereNull('user_id')->pluck('category_name')
+            ->merge(self::LEGACY_CATEGORY_NAMES)
+            ->map(fn ($name) => mb_strtolower($name))
+            ->all();
+
+        $removed = 0;
+
+        Category::where('user_id', $user->id)->get()
+            ->filter(fn ($c) => in_array(mb_strtolower($c->category_name), $names, true))
+            ->filter(fn ($c) => ! ExpenseItem::where('category_id', $c->id)->exists()
+                && ! Expense::where('category_id', $c->id)->exists())
+            ->each(function ($c) use (&$removed) {
+                $c->delete();
+                $removed++;
+            });
+
+        return $removed;
     }
 
     /** Remove what an earlier run created and give the money back to the wallets. */

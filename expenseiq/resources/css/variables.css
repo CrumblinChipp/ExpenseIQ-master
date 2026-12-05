@@ -1,6 +1,6 @@
 :root{
-    --primary: #B99716;
-    --primary-light: #FFF9DD;
+    --primary: var(--color-brand-700);
+    --primary-light: var(--color-brand-100);
 
     --white: #FFFFFF;
 

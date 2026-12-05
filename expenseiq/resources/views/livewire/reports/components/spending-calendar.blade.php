@@ -56,47 +56,51 @@
 
     </div>
 
-    {{-- Calendar grid: one column per week, one row per weekday --}}
+    {{-- Calendar grid: row 1 = month labels, rows 2-8 = Sun..Sat, column 1 = weekday labels,
+        then one column per week. Every label shares a row or column track with the squares
+        it describes, so they cannot drift out of line. --}}
     <div class="overflow-x-auto pb-2">
 
-        <div class="inline-flex gap-1 pr-6">
+        <div
+            class="inline-grid gap-1 pr-6"
+            style="grid-template-columns: auto repeat({{ count($calendar['weeks']) }}, 14px); grid-template-rows: 16px repeat(7, 14px);">
 
             {{-- Weekday labels --}}
-            <div class="mr-1 flex flex-col gap-1 pt-5 text-[11px] text-gray-400">
+            @foreach($weekdayLabels as $row => $label)
+                @if($label !== '')
+                    <div
+                        class="pr-1 text-right text-[11px] leading-[14px] text-gray-400"
+                        style="grid-column: 1; grid-row: {{ $row + 2 }};">
+                        {{ $label }}
+                    </div>
+                @endif
+            @endforeach
 
-                @foreach($weekdayLabels as $label)
-                    <div class="h-[14px] leading-[14px]">{{ $label }}</div>
-                @endforeach
+            @foreach($calendar['weeks'] as $col => $week)
 
-            </div>
-
-            @foreach($calendar['weeks'] as $week)
-
-                <div class="flex flex-col gap-1">
-
-                    {{-- Month label (it may be wider than the column, which is fine) --}}
-                    <div class="h-4 whitespace-nowrap text-[11px] leading-4 text-gray-500">
+                {{-- Month label: starts above its column and may run into the empty space to the right --}}
+                @if($week['month'] !== '')
+                    <div
+                        class="whitespace-nowrap text-[11px] leading-4 text-gray-500"
+                        style="grid-column: {{ $col + 2 }}; grid-row: 1;">
                         {{ $week['month'] }}
                     </div>
+                @endif
 
-                    @foreach($week['days'] as $day)
+                {{-- Days --}}
+                @foreach($week['days'] as $row => $day)
 
-                        @if($day === null)
+                    @if($day !== null)
 
-                            <div class="h-[14px] w-[14px]"></div>
+                        <div
+                            title="{{ $day['label'] }}{{ $day['future'] ? '' : ' · ' . ($day['amount'] > 0 ? '₱' . number_format($day['amount'], 2) : 'No spending') }}"
+                            style="grid-column: {{ $col + 2 }}; grid-row: {{ $row + 2 }};"
+                            class="rounded-[3px] {{ $levelClasses[$day['level']] }} {{ $day['future'] ? 'opacity-40' : '' }}">
+                        </div>
 
-                        @else
+                    @endif
 
-                            <div
-                                title="{{ $day['label'] }}{{ $day['future'] ? '' : ' · ' . ($day['amount'] > 0 ? '₱' . number_format($day['amount'], 2) : 'No spending') }}"
-                                class="h-[14px] w-[14px] rounded-[3px] {{ $levelClasses[$day['level']] }} {{ $day['future'] ? 'opacity-40' : '' }}">
-                            </div>
-
-                        @endif
-
-                    @endforeach
-
-                </div>
+                @endforeach
 
             @endforeach
 

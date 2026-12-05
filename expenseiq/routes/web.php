@@ -78,7 +78,6 @@ Route::middleware('auth')->group(function () {
         ->name('settings.clear-data');
     Route::delete('/settings/delete-account', [SettingsController::class, 'deleteAccount'])
         ->name('settings.delete');
-
     // Logout
     Route::post('/logout', [AuthController::class, 'logout'])
         ->name('logout');
